@@ -39,9 +39,55 @@ cp "dist/ROAR-$VERSION.msi" dist/roar*.cab "$STAGE/"
 # install.cmd travels INSIDE the archive: the 7zSD stub launches in-archive
 # files reliably (ExecuteFile/ShellExecute); bare program names like
 # "msiexec" fail its CreateProcess path. %~dp0 = the extraction temp dir.
+#
+# Never replace the one-dir PyInstaller runtime while ROAR is running. In
+# particular, a same-version major upgrade can otherwise remove an in-use
+# base_library.zip without successfully putting it back, leaving the next
+# launch unable to import Python's encodings module.
+# A failed install MUST be visible. The 7zSD stub does not propagate the
+# child's exit code — a run whose msiexec died with 1603 still handed the
+# caller exit 0 — so "exit /b %RC%" alone would keep failures invisible. The
+# batch therefore tells the human what happened and where the log is, and
+# always writes a verbose MSI log so the failure is diagnosable after the fact.
+#
+# msiexec has THREE success codes, not one: 0, plus 3010 (reboot required) and
+# 1641 (reboot initiated). Restart Manager returns 3010 when it had to schedule
+# in-use files for replacement — likely here, since ROAR's webview children hold
+# locks on _internal DLLs. Calling that "FAILED - nothing was changed" would be
+# a lie AND would send the user back into a half-replaced one-dir runtime, so
+# those two get a success message that says to restart first.
 printf '%s\r\n' \
   '@echo off' \
-  "msiexec /i \"%~dp0ROAR-$VERSION.msi\" /qb" > "$STAGE/install.cmd"
+  'setlocal' \
+  "set \"LOG=%TEMP%\\ROAR-install-$VERSION.log\"" \
+  'tasklist /FI "IMAGENAME eq ROAR.exe" /NH 2>NUL | find /I "ROAR.exe" >NUL' \
+  'if ERRORLEVEL 1 goto install' \
+  'echo.' \
+  'echo ROAR is currently running. Please exit ROAR from its tray icon, then run this installer again.' \
+  'echo.' \
+  'pause' \
+  'exit /b 1618' \
+  ':install' \
+  "msiexec /i \"%~dp0ROAR-$VERSION.msi\" /qb /l*v \"%LOG%\"" \
+  'set "RC=%ERRORLEVEL%"' \
+  'if "%RC%"=="0" goto done' \
+  'if "%RC%"=="3010" goto reboot' \
+  'if "%RC%"=="1641" goto reboot' \
+  'echo.' \
+  'echo ROAR installation FAILED (error %RC%) - nothing was changed.' \
+  'echo A full log was written to:' \
+  'echo    %LOG%' \
+  'echo.' \
+  'pause' \
+  'goto done' \
+  ':reboot' \
+  'echo.' \
+  'echo ROAR was installed. Windows must RESTART to finish replacing files that' \
+  'echo were in use. Do NOT launch ROAR until you have restarted.' \
+  'echo.' \
+  'pause' \
+  ':done' \
+  'exit /b %RC%' > "$STAGE/install.cmd"
 
 # store-mode archive: the cabs are already mszip-compressed
 rm -f build/setup-payload.7z

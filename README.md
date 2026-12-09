@@ -1,5 +1,10 @@
 # ROAR
 
+<!-- ROAR-VERSION -->
+**Version:** v0.35.2
+<!-- /ROAR-VERSION -->
+
+
 **Local voice-to-text for Windows. Speak. Release. Type.**
 
 ROAR is a free, local-first Windows dictation tray app inspired by fast push-to-talk tools like Wispr Flow. Hold your hotkey, speak naturally, release, and ROAR types the transcript into whatever app is focused.
@@ -36,6 +41,17 @@ It is designed for notes, messages, prompts, documents, coding workflows, suppor
   - No remote API required.
   - No telemetry or cloud processing.
 
+- **Local Read Aloud (optional)**
+  - Kokoro-82M reads typed text, explicit clipboard text, safe UI Automation
+    selections, or completed dictation at 24 kHz.
+  - Speech generation and playback are local; generated audio stays in memory.
+  - The verified voice pack and isolated Python 3.12 runtime are optional and
+    are not bundled in the main installer.
+  - English (`en-us`) is the supported MVP language. See
+    [Read Aloud setup](docs/READ_ALOUD_DEVELOPMENT.md),
+    [privacy](docs/TTS_PRIVACY.md), and
+    [troubleshooting](docs/TTS_TROUBLESHOOTING.md).
+
 - **Windows tray app**
   - Runs quietly in the background.
   - Settings window available from the tray.
@@ -60,6 +76,8 @@ It is designed for notes, messages, prompts, documents, coding workflows, suppor
 - **Insights**
   - Local usage analytics.
   - Dictation totals.
+  - Estimated dictation time saved using measured recordings and a disclosed
+    40 WPM typing baseline.
   - Activity patterns.
   - Word and phrase insights.
 
@@ -68,8 +86,29 @@ It is designed for notes, messages, prompts, documents, coding workflows, suppor
   - Hotwords are merged locally and used to improve transcription context.
 
 - **GPU acceleration**
-  - Uses CUDA when available.
-  - Falls back to CPU safely.
+  - Uses NVIDIA CUDA automatically when available (~8× faster than CPU); falls back to CPU safely.
+  - Fast / Balanced / Accurate presets + Acceleration and Compute-type controls (Settings → Transcription). The model stays warm between dictations; real latency shows in Diagnostics.
+  - AMD/DirectML is experimental and currently unavailable. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+---
+
+## Pricing
+
+ROAR Core is free.
+ROAR Pro is $19 once.
+ROAR Developer is $29 once.
+ROAR Supporter is $49 once.
+
+No subscription.
+No account required.
+No cloud transcription.
+No telemetry.
+
+Core dictation, offline use, privacy controls, and history/audio deletion remain free.
+
+Your purchase includes all v1.x updates. Optional paid major upgrades may happen later, but the version you purchased keeps working.
+
+More detail: [docs/PRICING.md](docs/PRICING.md) · [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md) · [docs/LICENSING.md](docs/LICENSING.md) · [docs/PRIVACY_PROMISE.md](docs/PRIVACY_PROMISE.md)
 
 ---
 
@@ -87,7 +126,12 @@ ROAR is not trying to be a giant writing suite. It is a small, sharp desktop too
 
 ## Current Status
 
-Current app version: `0.16.0` (`paths.APP_VERSION`).
+Current app version: `0.35.2` (`paths.APP_VERSION`).
+
+**Linux Preview:** Windows remains the primary supported platform. An Ubuntu
+24.04/X11 x86_64 AppImage preview build is documented in
+[docs/LINUX.md](docs/LINUX.md); physical microphone, hotkey, and cross-app
+injection checks remain required before a Linux release.
 
 **Shipped**
 
@@ -107,7 +151,7 @@ Current app version: `0.16.0` (`paths.APP_VERSION`).
 
 **Planned**
 
-- Signed offline license validation and entitlement checks. Current source contains only safe primitives and docs; Core behavior is not paywalled.
+- Turning ON runtime entitlement gates. Offline Ed25519 license *verification* is now implemented (`license.py` + `entitlements.py`, see [docs/LICENSING.md](docs/LICENSING.md)), but the app still runs everything ungated — Core behavior is not paywalled, and privacy/history/audio controls are always free.
 - App profile policy, if implemented later, should remain local and avoid storing full window titles by default.
 - Richer release smoke automation for installed builds.
 
@@ -139,11 +183,48 @@ Implemented milestones include:
 - `v0.15.0` context-aware formatting — verbatim in code editors, terser in chat
 - `v0.15.1` history WAL-durability + rolling local DB backups (insurance)
 - `v0.16.0` expanded app profiles - code stays verbatim, chat/social stays casual, email/docs become formal
+- `v0.17.0` commercial scaffold - offline Ed25519 license verification, entitlement policy, and pricing/monetization docs (feature gates remain off)
+- `v0.18.0` ROAR Home dashboard - Settings opens to a live local-state cockpit; 8-item sidebar (Home/Profiles/Insights/History/Dictionary/Hotkeys/Settings/About); optional remote controls behind a flag
+- `v0.19.0` reconcile - commercial scaffold + Home dashboard unified on main; responsive settings/dashboard layout
+- `v0.20.0` GPU/perf hardening - config-driven CUDA fast path (~8x faster), Fast/Balanced/Accurate presets, real latency instrumentation, offline benchmark, honest experimental DirectML scaffold
+- `v0.20.1` CPU/Ryzen perf - CTranslate2 cpu_threads set to physical-core count (auto), ~20% faster CPU transcription; `cpu_threads` config + Diagnostics
+
+### Project status at a glance
+
+**Shipped** (in the current build): push-to-talk + double-tap hands-free
+dictation, streaming preview, multilingual (bundled models), history + privacy
+controls with WAL durability and rolling local backups, insights + private
+milestones, custom vocabulary, snippets (+packs, variables), speech cleanup,
+"scratch that" undo, app profiles (exe + browser-title based), capsule overlay,
+click-only update check, single-file installer.
+
+**Experimental**: browser-title profile routing (keyword heuristics — report
+misfires), emoji/astral undo (best-effort; backspace granularity is
+app-dependent).
+
+**Planned**: voice command mode (fixed local commands), predictive dictation
+(needs a local model — undecided), settings import/export.
+
+**Intentionally not included**: cloud transcription, telemetry/analytics,
+accounts, subscriptions, auto-updating, background network calls, local LLM
+rewriting, storing window titles. (Spoken-symbol substitution exists ONLY in
+the opt-in Code formatting mode — never in Clean or Raw.)
+
+Note: `v0.20.1` is the current source version; installers for it are produced
+by the release scripts below — the newest *published* tag may trail this.
+
+**Version parity:** `scripts/roar_versions.py` is the single source of truth check — it reads each ROAR component's canonical version, syncs the README version badge + version-asserting tests, and writes `VERSIONS.md`. A pre-commit hook runs `--check` so docs/tests can't drift. Run `python scripts/roar_versions.py --fix` after any version bump.
 
 Installing: `scripts/build_msi.sh` produces `dist/ROAR-<version>.msi` plus
 `roar*.cab` files (an `.msi` file is capped at 2 GB, so the payload lives in
 external cabinets — keep them next to the msi). `scripts/build_setup.sh` then
 wraps all of it into a single double-clickable `dist/ROAR-Setup-<version>.exe`.
+
+The optional Read Aloud pack is kept separately under
+`%LOCALAPPDATA%\ROAR\tts`. Normal ROAR upgrades do not touch it. Uninstalling
+ROAR leaves that user data in place; remove it first from
+Settings -> Read Aloud if desired. The application itself never downloads the
+pack or runtime.
 
 ---
 

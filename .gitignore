@@ -11,5 +11,33 @@ config.json
 history.db
 history.db-wal
 history.db-shm
+status.json
+command.json
 audio/
 models-seed/
+backups/
+.obsidian/
+.worktrees/
+
+# License signing — never commit a private key or an issued customer license.
+# The signing keypair lives OUTSIDE the repo (~/.roar-signing/); these patterns
+# are a defensive net in case a tool is run from the repo directory.
+*_private_key.pem
+*private*.pem
+roar_pro_*.json
+roar_developer_*.json
+roar_supporter_*.json
+*roar_license*.json
+roar_license.json
+trial.json
+
+# Source-run license/grant artifacts (per-user data written at repo root when run from source)
+legacy_grant.json
+license.json
+
+# Payment / checkout secrets. There is no server today (Stripe Payment Links
+# need none), but if one ever appears its env file must never be committed.
+# See docs/WEBSITE_IMPLEMENTATION.md.
+.env
+.env.*
+!.env.example
