@@ -1,0 +1,15 @@
+ROAR Android offline speech recognition
+
+Vosk Android 0.3.75 by Alpha Cephei, Apache License 2.0.
+https://github.com/alphacep/vosk-api
+
+Vosk uses Kaldi. https://github.com/kaldi-asr/kaldi
+
+Vosk uses Java Native Access (JNA), distributed under Apache 2.0 or LGPL 2.1.
+https://github.com/java-native-access/jna
+
+Vosk English model vosk-model-small-en-us-0.15, Copyright 2020 Alpha Cephei Inc,
+Apache License 2.0. The upstream model README is bundled in assets/model.
+https://alphacephei.com/vosk/models
+
+See ASR-LICENSE.txt for Apache License 2.0.

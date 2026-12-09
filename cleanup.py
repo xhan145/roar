@@ -25,7 +25,7 @@ DISCOURSE_FILLERS = (
 # affirmation ("uh-huh", "mm-hmm" — which mean "yes") is left whole instead of
 # being split into a stray dash.
 _INTERJ_RE = re.compile(
-    r"(?<![-\w])(?:" + "|".join(sorted(INTERJECTIONS, key=len, reverse=True))
+    r"(?<![-\w])(?:" + "|".join(sorted(INTERJECTIONS, key=lambda word: (-len(word), word)))
     + r")(?![-\w])", re.IGNORECASE)
 # Fragment + dash + space, with the next word captured by lookahead. Only a
 # fragment that is a PREFIX of the next word is a stutter ("wh- what"); ASR
@@ -33,7 +33,7 @@ _INTERJ_RE = re.compile(
 # must survive.
 _FALSE_START_RE = re.compile(r"\b(\w{1,4})[‒-―\-]\s+(?=(\w+))", re.UNICODE)
 _COLLAPSE_RE = re.compile(
-    r"\b(" + "|".join(sorted(COLLAPSE_WORDS, key=len, reverse=True))
+    r"\b(" + "|".join(sorted(COLLAPSE_WORDS, key=lambda word: (-len(word), word)))
     + r")(\s+\1\b)+", re.IGNORECASE)
 
 # A "run" of adjacent fillers ("like, you know, i mean") matches as ONE unit —

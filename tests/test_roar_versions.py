@@ -85,6 +85,30 @@ def test_every_component_declares_its_github_repo():
         assert c.get("github"), c["name"]
 
 
+def test_android_version_is_taken_from_recovery_project(monkeypatch):
+    monkeypatch.delenv("ROAR_ANDROID_DIR", raising=False)
+    component = rv.android_component()
+
+    def unexpected_release_lookup(repo):
+        raise AssertionError(f"No published Android channel for the recovery build: {repo}")
+
+    monkeypatch.setattr(rv, "fetch_latest_release", unexpected_release_lookup)
+    result = rv.scan(component, github=True)
+    assert result["version"]
+    assert result["drift"] == []
+    assert result["release"] is None
+
+
+def test_android_checkout_override_still_accepts_kotlin_gradle(tmp_path, monkeypatch):
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "build.gradle.kts").write_text('versionName = "0.7.0"', encoding="utf-8")
+    monkeypatch.setenv("ROAR_ANDROID_DIR", str(tmp_path))
+    component = rv.android_component()
+    assert component["github"] == "xhan145/roar-android"
+    assert rv.scan(component)["version"] == "0.7.0"
+
+
 def test_readme_prose_carries_the_app_version():
     """README version prose remains managed by --fix."""
     import pathlib

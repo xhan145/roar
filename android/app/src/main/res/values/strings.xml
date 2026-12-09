@@ -1,0 +1,3 @@
+<resources>
+    <string name="editor_service_description">Inserts your dictated text into the field you chose. ROAR checks the target when you start and stop dictation.</string>
+</resources>

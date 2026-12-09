@@ -11,6 +11,8 @@ ROAR is a free, local-first Windows dictation tray app inspired by fast push-to-
 
 No cloud. No telemetry. No account. Your voice stays on your machine.
 
+The [Android recovery project](android/README.md) has its own build, version, and device smoke tests.
+
 ---
 
 ## What ROAR Does

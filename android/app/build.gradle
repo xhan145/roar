@@ -1,0 +1,68 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.roar.android'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.roar.android'
+        minSdk 26
+        targetSdk 36
+        versionCode 14
+        versionName '0.8.5'
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.recovery'
+            versionNameSuffix '-recovery'
+            resValue 'string', 'app_name', 'ROAR Recovery'
+        }
+        release {
+            resValue 'string', 'app_name', 'ROAR'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.alphacephei:vosk-android:0.3.75'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+def windows = System.getProperty('os.name').startsWith('Windows')
+def python = providers.gradleProperty('roarPython').orNull
+def pythonCommand = python ? [python] : (windows ? ['py', '-3'] : ['python3'])
+def desktopRules = layout.buildDirectory.dir('generated/roar/rules')
+def modelAssets = layout.buildDirectory.dir('generated/roar/assets')
+def modelArchive = providers.gradleProperty('roarModelZip').orNull
+def modelCache = rootProject.layout.buildDirectory.file('model-cache/vosk-model-small-en-us-0.15.zip')
+def desktopRoot = rootProject.projectDir.parentFile
+
+tasks.register('generateDesktopRules', Exec) {
+    inputs.file new File(desktopRoot, 'cleanup.py')
+    inputs.file rootProject.file('tools/generate_rules.py')
+    outputs.dir desktopRules
+    commandLine pythonCommand + [rootProject.file('tools/generate_rules.py'), desktopRules.get().asFile]
+}
+tasks.register('prepareOfflineModel', Exec) {
+    inputs.file rootProject.file('tools/prepare_model.py')
+    if (modelArchive) {
+        inputs.file rootProject.file(modelArchive)
+    }
+    outputs.dir modelAssets
+    commandLine pythonCommand + [
+        rootProject.file('tools/prepare_model.py'),
+        modelArchive ? rootProject.file(modelArchive) : modelCache.get().asFile,
+        modelAssets.get().asFile
+    ] + (modelArchive ? ['--local-only'] : [])
+}
+android.sourceSets.main.java.srcDir desktopRules
+android.sourceSets.main.assets.srcDir modelAssets
+tasks.named('preBuild').configure {
+    dependsOn 'generateDesktopRules', 'prepareOfflineModel'
+}

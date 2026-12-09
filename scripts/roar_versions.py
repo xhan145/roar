@@ -40,9 +40,26 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DESKTOP = os.path.dirname(HERE)                       # ...\flowlocal
-ANDROID = os.path.join(os.path.dirname(DESKTOP),
-                       "StudioProjects", "roar-android")
-ANDROID = os.environ.get("ROAR_ANDROID_DIR", ANDROID)
+
+
+def android_component():
+    embedded = os.path.join(DESKTOP, "android")
+    legacy = os.path.join(os.path.dirname(DESKTOP), "StudioProjects", "roar-android")
+    groovy = "app/build.gradle"
+    kotlin = "app/build.gradle.kts"
+    default = embedded if os.path.isfile(os.path.join(embedded, groovy)) else legacy
+    root = os.environ.get("ROAR_ANDROID_DIR") or default
+    in_repo = os.path.normcase(os.path.abspath(root)) == os.path.normcase(embedded)
+    gradle_file = groovy if os.path.isfile(os.path.join(root, groovy)) else kotlin
+    return {
+        "name": "ROAR Android",
+        "root": root,
+        "canonical": (gradle_file, r'''versionName\s*=?\s*["']([0-9]+\.[0-9]+\.[0-9]+)["']'''),
+        "echo": [],
+        "readme": "README.md",
+        "github": "xhan145/roar" if in_repo else "xhan145/roar-android",
+        "check_release": not in_repo,  # Desktop release tags do not version the recovery APK.
+    }
 
 BADGE_START = "<!-- ROAR-VERSION -->"
 BADGE_END = "<!-- /ROAR-VERSION -->"
@@ -63,15 +80,7 @@ COMPONENTS = [
         "readme": "README.md",
         "github": "xhan145/roar",
     },
-    {
-        "name": "ROAR Android",
-        "root": ANDROID,
-        "canonical": ("app/build.gradle.kts",
-                      r'versionName\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"'),
-        "echo": [],
-        "readme": "README.md",
-        "github": "xhan145/roar-android",
-    },
+    android_component(),
 ]
 
 
@@ -195,7 +204,8 @@ def _read(root, rel):
 def scan(component, github=False):
     root = component["root"]
     result = {"name": component["name"], "root": root, "version": None,
-              "found": os.path.isdir(root), "drift": [], "release": None}
+              "found": os.path.isdir(root), "drift": [], "release": None,
+              "check_release": component.get("check_release", True)}
     if not result["found"]:
         return result
     cfile, cpat = component["canonical"]
@@ -217,7 +227,7 @@ def scan(component, github=False):
         if rtext is not None and f"**Version:** v{v}" not in rtext:
             result["drift"].append(f"{component['readme']} badge != v{v}")
         # published GitHub release (opt-in: needs the network)
-        if github and component.get("github"):
+        if github and result["check_release"] and component.get("github"):
             tag, assets = fetch_latest_release(component["github"])
             if assets == -1:
                 result["release"] = "unknown"   # lookup failed; not drift
@@ -285,7 +295,9 @@ def write_dashboard(results):
              "|---|---|---|---|---|"]
     for r in results:
         rel = r.get("release")
-        if rel in (None, "unknown"):        # not queried / lookup failed
+        if not r.get("check_release", True):
+            pub = "—"
+        elif rel in (None, "unknown"):      # not queried / lookup failed
             rel_kept = previous.get(r["name"])
             pub = rel_kept if rel_kept and rel_kept != "—" else (
                 "? (offline)" if rel == "unknown" else "—")
