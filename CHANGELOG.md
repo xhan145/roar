@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.36.0 — Unreleased
+
+- Purchase and upgrade links now target ROAR's Cloudflare-hosted official
+  website at `https://getroar.tech/#pricing`, rather than the old GitHub Pages
+  address. Existing prices, offline license validation, and feature grants
+  are unchanged.
+- Source version, README version badge and version assertions are synchronized.
+
+**Release preparation:** no v0.36.0 installer is published yet. Keep serving the
+verified v0.35.2 desktop packages until the new build and upgrade smoke tests
+pass and its release assets and checksums are available.
+
 ## v0.35.2 — 2026-08-02 — installer honesty, continued
 
 An adversarial review of the v0.35.1 packaging fixes found four real defects —

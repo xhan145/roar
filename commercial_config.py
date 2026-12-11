@@ -22,11 +22,11 @@ CURRENT_MAJOR_VERSION = 1
 # AN ENTITLEMENT IDENTIFIER — what each edition unlocks lives in entitlements.py.
 #
 # `purchase_url` points at ROAR's own pricing page (published from site/ by
-# .github/workflows/pages.yml), never at a payment processor: the website owns
+# Cloudflare Workers), never at a payment processor: the website owns
 # checkout, so links can change without shipping a new app build. See
 # docs/STRIPE_SETUP.md.
 # ---------------------------------------------------------------------------
-_SITE = "https://xhan145.github.io/roar/"
+_SITE = "https://getroar.tech/"
 
 PRICING = {
     "core": {

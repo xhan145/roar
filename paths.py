@@ -10,7 +10,7 @@ import sys
 import platform_id
 
 APP_NAME = "ROAR"
-APP_VERSION = "0.35.2"
+APP_VERSION = "0.36.0"
 
 
 def is_frozen() -> bool:
