@@ -44,7 +44,7 @@ def test_purchase_urls_derive_from_pricing():
 def test_purchase_urls_are_our_own_page_not_a_processor():
     for edition in cc.PAID_EDITIONS:
         url = cc.PRICING[edition]["purchase_url"]
-        assert url.startswith("https://xhan145.github.io/roar/"), edition
+        assert url == "https://getroar.tech/#pricing", edition
         assert "stripe" not in url.lower(), edition
 
 

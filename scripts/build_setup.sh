@@ -100,9 +100,16 @@ printf '%s\r\n' \
   'ExecuteFile="install.cmd"' \
   ';!@InstallEnd@!' > build/setup-config.txt
 
-cat "$SFX" build/setup-config.txt build/setup-payload.7z \
+# Stamp a fresh copy before appending the SFX config and archive. Win32
+# resource updates on the final file may discard appended bytes.
+STAMPED=build/setup-stub.exe
+cp "$SFX" "$STAMPED"
+venv/Scripts/python.exe -c 'import paths; from scripts.version_info import write_version_file; write_version_file(paths.APP_VERSION, "build/setup-version.txt", setup=True)'
+venv/Scripts/python.exe -m PyInstaller.utils.cliutils.set_version build/setup-version.txt "$STAMPED"
+cat "$STAMPED" build/setup-config.txt build/setup-payload.7z \
   > "dist/ROAR-Setup-$VERSION.exe.building"
+"$SEVENZA" t "dist/ROAR-Setup-$VERSION.exe.building"
 mv -f "dist/ROAR-Setup-$VERSION.exe.building" "dist/ROAR-Setup-$VERSION.exe"
 find dist -maxdepth 1 \( -name "ROAR-Setup-*.exe" ! -name "ROAR-Setup-$VERSION.exe" \) -delete
-rm -f build/setup-payload.7z build/setup-config.txt build/install.cmd
+rm -f build/setup-payload.7z build/setup-config.txt build/install.cmd "$STAMPED" build/setup-version.txt
 echo "built dist/ROAR-Setup-$VERSION.exe"

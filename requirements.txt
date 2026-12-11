@@ -4,7 +4,7 @@ sounddevice==0.5.5
 PyAudioWPatch==0.2.12.8  # WASAPI loopback for Flow meeting capture (Windows only)
 keyboard==0.13.5
 pystray==0.19.5
-Pillow==12.3.0
+Pillow==13.0.0
 pyperclip==1.11.0
 numpy==2.5.0
 pywebview==6.2.1
