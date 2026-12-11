@@ -20,7 +20,7 @@ No Critical issue was identified in the reviewed paths. The High findings descri
 
 Price and entitlement code, offline public keys, existing licenses, legacy grants and the optional trial follow the existing paths. All paid purchase actions target the official pricing page. Local dictation and license verification use no website request. Explicit model changes may fetch an opted-in model, while startup and inference fallback use cached or bundled assets. User-configured trusted Flow actions retain their existing external capabilities.
 
-The site and desktop purchase links do not host or replace fulfillment. The repository still describes the Vercel PayPal webhook, Supabase issuance storage and email delivery. Its Node tests cover verification, replay, payee checks, signing boundaries, retry and email with mocked providers. Merchant credentials, production signing and real payment delivery were outside the exercised path. [Official pricing](https://getroar.tech/#pricing) · [Fulfillment architecture](VERCEL_FULFILLMENT.md)
+Cloudflare serves the production site and release manifest. Its published checkout page links directly to PayPal. The repository retains a legacy Vercel PayPal webhook implementation with Supabase issuance storage and email delivery. Its Node tests cover verification, replay, payee checks, signing boundaries, retry and email with mocked providers. GitHub reports blocked legacy Vercel accounts on both the base and candidate. The currently configured PayPal webhook and real payment delivery remain unverified. [Official pricing](https://getroar.tech/#pricing) · [Legacy fulfillment design](VERCEL_FULFILLMENT.md)
 
 ## Dependency decisions
 

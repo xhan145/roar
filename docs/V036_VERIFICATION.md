@@ -18,7 +18,8 @@
 | Live Vulkan | PASS on the local Intel Iris Xe host using the installed `small.en` assets and a 4.924-second synthetic utterance. The in-memory loopback backend returned the expected words in 1,748 ms. |
 | Native window control | Windows returned a native foreground destination identity. The unattended test could not establish focus on a disposable edit window, so that run sent zero input. Controlled application delivery remains open. |
 | Failure simulations | PASS for stop failure, corrupt or silent samples where exercised, unsupported sample rate, stale/duplicate results, wrong PID/start time/control/window/browser caption, cancellation, worker failure, recovery and current access gates. These use fakes. |
-| Website | Production served v0.35.2 Windows Stable metadata matching the existing GitHub release. No release publication or production deployment took place. |
+| Website | Cloudflare production returned HTTP 200 and served v0.35.2 Windows Stable metadata matching the existing GitHub release. The three published checkout links go directly to PayPal. The candidate leaves production release metadata and checkout code as deployed. |
+| Remote checks at `9287180` | BLOCKED for GitHub Actions. Its billing annotation says the Linux job never started. Cloudflare Workers reported a failed build and exposed no failure detail in GitHub. Legacy Vercel blocked-account statuses are present on the baseline and candidate. |
 
 Commands were `python -m pytest -q --tb=short -rs`, `npm.cmd test` in `fulfillment-service`, and `python scripts/roar_versions.py --fix` followed by `python scripts/roar_versions.py --check`. On Windows the test environment points `ROAR_TEST_BASH` to Git Bash, adds its `usr/bin` directory to `PATH`, and sets `PYTHONPATH` to the ignored candidate dependency folder containing Pillow 13.0.0. The isolated smoke helper routes the source tray and Settings subprocesses to temporary data paths.
 
