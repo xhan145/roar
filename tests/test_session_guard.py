@@ -8,6 +8,7 @@ import pytest
 
 import app
 import injector
+import inject_windows
 import recorder
 from session_guard import Delivery, Destination, RecoverySlot, Session
 from tests.test_capture_integration import _loud_audio, _make_app
@@ -228,6 +229,40 @@ def test_native_rate_fallback_and_failed_stream_cleanup(monkeypatch):
     assert opened == closed == [16000, 48000]
     assert audio.shape == (1600,) and np.isfinite(audio).all()
     assert not mic.snapshot().size
+
+
+def test_corrupt_capture_is_rejected_and_freed():
+    mic = recorder.Recorder()
+    mic._callback(np.full((640, 1), np.nan, dtype=np.float32), 640, None, None)
+    assert "invalid audio" in mic.health()
+    with pytest.raises(ValueError, match="invalid microphone audio"):
+        mic.stop()
+    assert mic.snapshot().size == 0
+
+
+@pytest.mark.parametrize("first_count, second_count, expected", [
+    (0, 0, Delivery.NOT_SENT),
+    (4, 0, Delivery.UNCERTAIN),
+    (64, 0, Delivery.UNCERTAIN),
+    (64, 16, Delivery.SENT),
+])
+def test_windows_event_counts_determine_retry_safety(monkeypatch, first_count,
+                                                    second_count, expected):
+    responses = iter((first_count, second_count))
+    monkeypatch.setattr(inject_windows, "_modifiers_released", lambda verify: True)
+    monkeypatch.setattr(inject_windows, "_send", lambda events: next(responses))
+    outcome = inject_windows.WindowsInjector().insert_guarded("x" * 40, False, lambda: True)
+    assert outcome is expected
+
+
+def test_windows_rechecks_focus_between_batches(monkeypatch):
+    checks = iter((True, False))
+    sends = []
+    monkeypatch.setattr(inject_windows, "_modifiers_released", lambda verify: True)
+    monkeypatch.setattr(inject_windows, "_send", lambda events: sends.append(events) or len(events))
+    outcome = inject_windows.WindowsInjector().insert_guarded(
+        "x" * 40, False, lambda: next(checks))
+    assert outcome is Delivery.UNCERTAIN and len(sends) == 1
 
 
 def test_transcriber_failure_does_not_strand_worker(harness, monkeypatch):
