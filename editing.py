@@ -42,6 +42,9 @@ class InjectionStack:
     def push(self, typed, hwnd, history_id):
         self._items.append(Entry(typed, hwnd, history_id))
 
+    def clear(self):
+        self._items.clear()
+
     def pop_if(self, hwnd):
         """Pop the newest entry only when it was typed into the SAME window;
         otherwise leave the stack untouched and return None."""

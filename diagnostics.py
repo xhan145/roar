@@ -6,11 +6,12 @@ audio, vocabulary, snippets, window titles, or secrets, and private paths are
 redacted to their tail.
 """
 import os
+from performance import FIELDS
 
 # keys that may appear in output — anything else is dropped, so a future
 # caller can't accidentally leak a new field through diagnostics
 SAFE_KEYS = frozenset({
-    "version", "edition", "license_status", "model", "device", "language",
+    "version", "edition", "license_status", "model", "active_model", "device", "language",
     "context_aware", "format_mode",
     "appearance", "overlay_enabled", "streaming_preview",
     "streaming_preview_enabled", "paste_fallback",
@@ -33,7 +34,7 @@ SAFE_KEYS = frozenset({
     "tts_unload_after_idle_minutes", "tts_last_elapsed_ms",
     "tts_last_audio_duration_ms", "tts_last_first_audio_ms",
     "tts_last_real_time_factor",
-})
+}) | FIELDS
 
 # Belt-and-braces on the ALLOWLISTED set only. Substrings must not collide with
 # legitimate safe keys, so no "transcript" (vs last_transcription_duration_ms)
@@ -60,6 +61,8 @@ def collect(info):
     out = {}
     for key, value in info.items():
         if key not in SAFE_KEYS:
+            continue
+        if key in FIELDS and (type(value) is not int or value < 0):
             continue
         if any(bad in key.lower() for bad in _FORBIDDEN_SUBSTRINGS):
             continue  # belt and braces — SAFE_KEYS should never include these

@@ -7,9 +7,13 @@ dictation, so every function swallows its own errors.
 """
 import json
 import os
+import threading
 import time
 
 import paths
+from performance import FIELDS
+
+_lock = threading.Lock()
 
 # The ONLY keys allowed to persist. Anything else is dropped, so a future caller
 # can't leak a new field (e.g. a transcript) through the status file.
@@ -20,14 +24,14 @@ ALLOWED = frozenset({
     # performance / acceleration (operational facts only — never transcripts)
     "last_record_duration_ms", "last_transcription_duration_ms",
     "last_injection_duration_ms", "backend", "compute_type", "fallback_reason",
-    "cpu_threads",
+    "cpu_threads", "active_model",
     # Read Aloud operational facts. Never text, phonemes, clipboard, or audio.
     "tts_state", "tts_engine", "tts_engine_version", "tts_model_status",
     "tts_model_version",
     "tts_voice", "tts_language", "tts_device", "tts_sample_rate",
     "tts_error_category", "tts_last_elapsed_ms", "tts_last_audio_duration_ms",
     "tts_last_first_audio_ms", "tts_last_real_time_factor",
-})
+}) | FIELDS
 
 
 def write_status(path=None, **fields):
@@ -35,16 +39,17 @@ def write_status(path=None, **fields):
     True on success, False on any failure — never raises."""
     path = path or paths.status_path()
     try:
-        current = read_status(path)
-        for key, value in fields.items():
-            if key in ALLOWED:
-                current[key] = value
-        current["updated_at"] = time.time()
-        clean = {k: v for k, v in current.items() if k in ALLOWED}
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(clean, fh)
-        os.replace(tmp, path)
+        with _lock:
+            current = read_status(path)
+            for key, value in fields.items():
+                if key in ALLOWED and (key not in FIELDS or
+                        (type(value) is int and 0 <= value <= 86_400_000)):
+                    current[key] = value
+            current["updated_at"] = time.time()
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(current, fh)
+            os.replace(tmp, path)
         return True
     except Exception:
         return False
@@ -56,6 +61,8 @@ def read_status(path=None):
     try:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
-        return {k: v for k, v in data.items() if k in ALLOWED} if isinstance(data, dict) else {}
+            return {k: v for k, v in data.items() if k in ALLOWED and
+                    (k not in FIELDS or (type(v) is int and 0 <= v <= 86_400_000))
+                    } if isinstance(data, dict) else {}
     except Exception:
         return {}

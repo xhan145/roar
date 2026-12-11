@@ -5,6 +5,7 @@ import status
 EXPECTED_KEYS = {
     "app_version", "is_running", "dictation_state", "active_profile",
     "active_profile_description", "current_model", "current_device",
+    "current_engine", "recent_dictation_ms",
     "injection_method", "paste_fallback_enabled", "autostart_enabled",
     "session_duration_seconds", "session_word_count", "last_latency_seconds",
     "last_transcription_preview", "last_transcription_word_count",

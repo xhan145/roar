@@ -26,8 +26,10 @@ import history as history_mod
 import injector
 import ipc_commands as ipc_cmd
 import paths
+from performance import FIELDS as TIMING_FIELDS, Timings
 import recorder as recorder_mod
 import routing
+from session_guard import Delivery, RecoverySlot, Session
 import single_instance
 import status as status_mod
 import tray_icons
@@ -91,7 +93,8 @@ def diff_config(old: dict, new: dict):
            for key in set(old) | set(new) if key.startswith("tts_")):
         actions.append(("reload_tts_config", None))
     if (old.get("fob_enabled") != new.get("fob_enabled")
-            or old.get("fob_pos") != new.get("fob_pos")):
+            or old.get("fob_pos") != new.get("fob_pos")
+            or old.get("appearance") != new.get("appearance")):
         actions.append(("set_fob", None))
     if old.get("flow_notes_path") != new.get("flow_notes_path"):
         actions.append(("notes_path_changed", None))
@@ -108,14 +111,18 @@ class ROARApp:
         self.session_mode = None  # "ptt" | "toggle"
         self.pressed = set()
         self._hotkeys = None
-        # RLock: _start/_finish_recording call _set_state while holding it
         self.state_lock = threading.RLock()
-        self.jobs = queue.Queue()
+        self.jobs = queue.Queue(maxsize=1)
+        self._reload_requested = threading.Event()
+        self._session = None
+        self._recovery = RecoverySlot()
+        self._timings = Timings()
+        self._reported_device = None
+        self._capture_thread = None
         self.last_transcript = ""
         self.ptt_chord = parse_chord(cfg["hotkey_ptt"])
         self.recorder = recorder_mod.Recorder(device=cfg["input_device"],
                                               on_level=self._on_level)
-        self._session_gen = 0
         self.overlay = None
         self.history = history_mod.History()
         self._purge_ticks = 0
@@ -126,13 +133,12 @@ class ROARApp:
         # start off, so a forgotten notes-log can't survive a restart).
         self._routes = {"clipboard": False, "notes": False, "speak": False}
         self._notes_broken = False   # notes route paused after a write failure
-        self._target_exe = None      # exe the current dictation is aimed at
         self._listen_session = None  # Flow meeting capture (loopback)
         self._detector = gestures.TapToggleDetector(
             double_tap_s=cfg.get("double_tap_ms", 400) / 1000)
         self._gesture_lock = threading.Lock()
         self._defer_timer = None
-        self._target_hwnd = None  # window the current dictation is aimed at
+        self._gesture_session = None
         self._tts_active_commands = set()
         self.transcriber = self._build_transcriber(cfg)
         self.model_ready = threading.Event()
@@ -280,6 +286,12 @@ class ROARApp:
 
     def _on_key_event(self, event):
         name = (event.name or "").lower()
+        if name == "esc" and event.event_type == "down" and name not in self.pressed:
+            self._cancel_dictation()
+        if (name == "f10" and event.event_type == "up" and name in self.pressed
+                and all(any(self._matches(p, key) for p in self.pressed)
+                        for key in ("ctrl", "alt"))):
+            self._retry_recovery()
         before = self._chord_down()
         if event.event_type == "down":
             self.pressed.add(name)
@@ -320,7 +332,11 @@ class ROARApp:
 
     def _gesture(self, kind):
         with self._gesture_lock:
+            if self._gesture_session is not self._session:
+                self._detector.reset()
+                self._cancel_defer()
             self._apply_gesture(self._detector.feed(kind, time.monotonic()))
+            self._gesture_session = self._session
 
     def _apply_gesture(self, action):
         if action == gestures.START:
@@ -331,13 +347,13 @@ class ROARApp:
         elif action == gestures.DEFER:
             self._cancel_defer()
             self._defer_timer = threading.Timer(
-                self._detector.double_tap_s, self._deferred_finish)
+                self._detector.double_tap_s, self._deferred_finish, args=(self._session,))
             self._defer_timer.daemon = True
             self._defer_timer.start()
         elif action == gestures.HANDSFREE:
             self._cancel_defer()
             with self.state_lock:
-                if self.state == self.RECORDING:
+                if self._session is not None and self._session.phase in {"starting", "listening"}:
                     self.session_mode = "toggle"
             self.notify("Hands-free dictation on — tap to stop")
 
@@ -346,10 +362,12 @@ class ROARApp:
             self._defer_timer.cancel()
             self._defer_timer = None
 
-    def _deferred_finish(self):
+    def _deferred_finish(self, session):
         with self._gesture_lock:
-            if self._detector.on_defer_timeout(time.monotonic()) == gestures.FINISH:
-                self._finish_recording()
+            with self.state_lock:
+                if (self._session is session
+                        and self._detector.on_defer_timeout(time.monotonic()) == gestures.FINISH):
+                    self._finish_recording()
 
     def _dispatch_command(self, cmd):
         """Act on a Home-dashboard remote command (flagged). Mirrors the hotkey
@@ -361,7 +379,8 @@ class ROARApp:
 
     def _on_toggle(self):
         with self.state_lock:
-            if self.state == self.RECORDING:
+            session = self._session
+            if session is not None and session.phase in {"starting", "listening"}:
                 if self.session_mode == "ptt":
                     self.session_mode = "toggle"  # upgrade held PTT into a toggle session
                     self.notify("Toggle dictation on — press the toggle hotkey to stop")
@@ -380,129 +399,244 @@ class ROARApp:
 
     # -- record / transcribe flow ------------------------------------------
     def _start_recording(self, mode):
+        began = time.monotonic()
         with self.state_lock:
-            if self.state != self.IDLE:
+            if self.state != self.IDLE or self._shutting_down:
                 return
+            # Capture the destination before starting the microphone or showing UI.
+            session = Session(window_focus.destination(), began, phase="starting")
+            self._session = session
+            self._recovery.clear()
+            self.session_mode = mode
+            self._set_state(self.LOADING)
+            if self.overlay is not None and self.cfg.get("overlay_enabled", True):
+                self.overlay.show_status("transcribing", "Opening microphone • Esc to cancel")
+            elif self.overlay is not None:
+                self.overlay.hide()
+            self._launch_capture(self._open_microphone, session)
+
+    def _launch_capture(self, callback, *args):
+        self._capture_thread = threading.Thread(
+            target=callback, args=args, name="ROAR-microphone", daemon=True)
+        self._capture_thread.start()
+
+    def _open_microphone(self, session):
+        try:
             if (self.cfg.get("tts_stop_when_dictation_starts", True)
-                    and getattr(self, "tts_service", None) is not None
                     and self.tts_service.active):
                 self.tts_service.stop()
-            self.session_mode = mode
-            # the dictation targets the window focused when speech STARTS —
-            # if focus moves before transcription lands, we refuse to type.
-            # The exe is captured HERE too: per-app routing rules must follow
-            # the app the dictation was aimed at, not whatever grabs focus
-            # during the seconds transcription takes.
-            self._target_hwnd = self._foreground_hwnd()
-            self._target_exe = self._foreground_exe()
-            recorder_mod.play_tone("start", self.cfg["tones_enabled"])
-            try:
-                self.recorder.start()
-            except Exception as e:
-                recorder_mod.play_tone("error", self.cfg["tones_enabled"])
-                self.notify("No microphone found — plug one in or pick a device "
-                            f"in the tray menu ({e})")
-                self.session_mode = None
+            self.recorder.start()
+        except Exception as exc:
+            self.log(f"microphone open failed ({type(exc).__name__})")
+            self._end_session(session, message=(
+                "Microphone unavailable. Check Windows microphone access or select another input."))
+            return
+        with self.state_lock:
+            if self._session is not session:
                 return
-            self._set_state(self.RECORDING)
-            if self.overlay is not None and self.cfg.get("overlay_enabled", True):
-                self.overlay.show_recording()
-                if self.cfg.get("streaming_preview", True):
-                    self.jobs.put(("partial", self._session_gen))
+            if session.advance("starting", "listening") and not self._shutting_down:
+                self._timings.add("record_start", time.monotonic() - session.began)
+                session.preview_at = time.monotonic() + .7
+                self._set_state(self.RECORDING)
+                if self.overlay is not None and self.cfg.get("overlay_enabled", True):
+                    self.overlay.show_recording()
+                recorder_mod.play_tone("start", self.cfg["tones_enabled"])
+                return
+            discard = session.phase == "cancel_capture" or self._shutting_down
+        self._close_microphone(session, discard)
 
     def _finish_recording(self):
         with self.state_lock:
-            if self.state != self.RECORDING:
+            session = self._session
+            if session is None:
                 return
-            recorder_mod.play_tone("stop", self.cfg["tones_enabled"])
-            audio = self.recorder.stop()
+            starting = session.advance("starting", "stopping")
+            if not starting and not session.advance("listening", "stopping"):
+                return
+            session.stopped = time.monotonic()
             self.session_mode = None
-            self._session_gen += 1  # stale partials drain as no-ops
-            if self.overlay is not None:
+            if self.overlay is not None and self.cfg.get("overlay_enabled", True):
                 self.overlay.show_transcribing()
             self._set_state(self.TRANSCRIBING)
-            self.jobs.put(("transcribe", audio))
+            if not starting:
+                self._launch_capture(self._close_microphone, session, False)
+
+    def _close_microphone(self, session, discard):
+        try:
+            audio = self.recorder.stop(discard=discard)
+        except Exception as exc:
+            self.log(f"microphone close failed ({type(exc).__name__})")
+            self._end_session(session, message=(
+                "Microphone capture was interrupted. Reconnect it and try again."))
+            return
+        with self.state_lock:
+            if self._session is not session:
+                return
+            if discard or self._shutting_down or session.phase == "cancel_capture":
+                self._end_session(session)
+                return
+            if not session.advance("stopping", "queued"):
+                return
+            recorder_mod.play_tone("stop", self.cfg["tones_enabled"])
+            self.jobs.put_nowait((session, audio))
+
+    def _cancel_dictation(self):
+        with self.state_lock:
+            session = self._session
+            if session is None or session.phase in {"committed", "cancel_capture"}:
+                return False
+            past = session.phase
+            session.phase = "cancel_capture" if past in {
+                "starting", "listening", "stopping"} else "cancelled"
+            self.session_mode = None
+            if self.overlay is not None:
+                self.overlay.hide()
+            if past == "listening":
+                self._set_state(self.TRANSCRIBING)
+                self._launch_capture(self._close_microphone, session, True)
+            elif past not in {"starting", "stopping"}:
+                if past == "queued":
+                    try:
+                        self.jobs.get_nowait()
+                    except queue.Empty:
+                        pass
+                self._end_session(session)
+                if past in {"preview", "review"}:
+                    threading.Thread(target=self.tts_service.stop,
+                                     name="ROAR-cancel-preview", daemon=True).start()
+            return True
+
+    def _end_session(self, session, message=None, recovery=False, completed=False):
+        with self.state_lock:
+            if session is not self._session:
+                return
+            cancelled = session.phase in {"cancelled", "cancel_capture"}
+            self._session = None
+            self.session_mode = None
+            if self._shutting_down:
+                return
+            if session.stopped and not cancelled:
+                self._timings.add("stop_to_finish", time.monotonic() - session.stopped)
+            if self.overlay is not None:
+                if recovery and self.cfg.get("fob_enabled", True):
+                    self.overlay.show_status("recovery", "Dictation ready • right-click for actions")
+                elif message and not cancelled and self.cfg.get("overlay_enabled", True):
+                    self.overlay.show_status("error", message, seconds=3)
+                elif completed and self.cfg.get("overlay_enabled", True):
+                    self.overlay.show_status("completed", "Inserted", seconds=1.1)
+                else:
+                    self.overlay.hide()
+            if message and not cancelled:
+                self.notify(message)
+            self._set_state(self.IDLE)
+            status_mod.write_status(**self._timings.summary())
 
     def _on_level(self, v):
         ov = self.overlay
         if ov is not None and self.state == self.RECORDING:
             ov.push_level(v)
 
-    def _handle_partial(self, gen):
-        """Preview-only streaming: transcribe the buffer tail and show it in
-        the overlay. Never blocks the worker with pacing sleeps — the next
-        partial is scheduled via a daemon Timer."""
-        if (gen != self._session_gen or self.state != self.RECORDING
-                or not self.cfg.get("streaming_preview", True)):
-            return
-        import time as _time
-        delay = 0.7
-        audio = self.recorder.snapshot()
-        if audio.size >= int(0.6 * recorder_mod.SAMPLE_RATE):
-            t0 = _time.time()
-            try:
-                text = self.transcriber.transcribe(
-                    recorder_mod.tail_window(audio))
-            except Exception as e:
-                self.log(f"partial preview failed (waveform-only): {e}")
+    def _handle_partial(self, session):
+        with self.state_lock:
+            if (session is not self._session or session.phase != "listening"
+                    or not self.cfg.get("streaming_preview", True)):
                 return
-            if gen == self._session_gen and self.overlay is not None:
-                self.overlay.set_partial(text)
-            delay = max(0.7, _time.time() - t0)
-        timer = threading.Timer(
-            delay, lambda: self.jobs.put(("partial", gen)))
-        timer.daemon = True
-        timer.start()
-
-    # -- worker thread ------------------------------------------------------
-    def _worker(self):
+        audio = self.recorder.snapshot_tail()
+        if not recorder_mod.passes_gate(audio, self.cfg["silence_rms_threshold"], .6):
+            return
         try:
-            self._load_with_fallback()
-            # Warm-up inference: the first CUDA call pays a one-time kernel
-            # autotune cost (~13s measured). Pay it now, not on first dictation.
-            import numpy as np
-            self.transcriber.transcribe(np.zeros(8000, dtype=np.float32))
+            text = self.transcriber.transcribe(audio)
+        except Exception as exc:
+            self.log(f"preview failed ({type(exc).__name__})")
+            return
+        with self.state_lock:
+            if (session is self._session and session.phase == "listening"
+                    and self.overlay is not None):
+                self.overlay.set_partial(text)
+
+    def _worker_tick(self):
+        with self.state_lock:
+            if self._recovery.item is not None and self._recovery.get() is None:
+                if self._session is None and self.overlay is not None:
+                    self.overlay.hide()
+            reload_model = self._reload_requested.is_set() and self.state == self.IDLE
+            if reload_model:
+                self._reload_requested.clear()
+                self._set_state(self.LOADING)
+            session = self._session
+            if (session is None or session.phase != "listening" or
+                    not self.cfg.get("overlay_enabled", True) or
+                    self.overlay is None or time.monotonic() < session.preview_at):
+                session = None
+            if session is not None:
+                session.preview_at = time.monotonic() + 1.2
+        if reload_model:
+            self._load_model(reload=True)
+        elif session is not None:
+            self._handle_partial(session)
+            session.preview_at = max(session.preview_at, time.monotonic() + .7)
+
+    def _load_model(self, reload=False):
+        started = time.monotonic()
+        old = self.transcriber
+        try:
+            if reload:
+                self.transcriber = self._build_transcriber(dict(self.cfg))
+            self._load_with_fallback(allow_download=reload)
+            if not reload:
+                # Pay the one-time inference startup cost outside dictation.
+                import numpy as np
+                self.transcriber.transcribe(np.zeros(8000, dtype=np.float32))
             self.log(f"model loaded: {self.transcriber.description()}")
             self._write_accel_status()
             self._rebuild_hotwords()
-        except Exception as e:
-            self.notify(f"Model load failed: {e}. Check your internet connection "
-                        "for the first-run download, then restart ROAR.")
-        self.model_ready.set()
-        self._set_state(self.IDLE)
-        while True:
-            job = self.jobs.get()
-            if job is None:
-                break
-            kind, payload = job
+        except Exception as exc:
+            self.log(f"model load failed ({type(exc).__name__})")
+            if reload:
+                failed, self.transcriber = self.transcriber, old
+                self._close_engine(failed, keep=old)
+            self.notify("Model unavailable. Choose a local model or check acceleration in Settings.")
+        else:
+            self._close_engine(old, keep=self.transcriber)
+        finally:
+            self._timings.add("model_load", time.monotonic() - started)
+            with self.state_lock:
+                if not self._shutting_down:
+                    self._set_state(self.IDLE)
+                    status_mod.write_status(**self._timings.summary())
+
+    @staticmethod
+    def _close_engine(engine, keep=None):
+        if engine is not keep and hasattr(engine, "close"):
             try:
-                if kind == "reload":
-                    self._set_state(self.LOADING)
-                    # Rebuild via the factory so a backend switch (e.g. enabling
-                    # the Vulkan GPU engine) takes effect, closing the old one.
-                    old = self.transcriber
-                    self.transcriber = self._build_transcriber(self.cfg)
-                    self.transcriber.requested = payload  # "auto" re-runs the policy
-                    self.transcriber.language = self.cfg["language"]
-                    self._load_with_fallback()
-                    if old is not self.transcriber and hasattr(old, "close"):
-                        try:
-                            old.close()
-                        except Exception:
-                            pass
-                    self._write_accel_status()  # refresh accel facts + fallback_reason
-                    self.notify(f"Model ready: {self.transcriber.description()}")
-                elif kind == "transcribe":
-                    self._handle_transcription(payload)
-                    if self.overlay is not None:
-                        self.overlay.hide()
-                elif kind == "partial":
-                    self._handle_partial(payload)
-            except Exception as e:
-                recorder_mod.play_tone("error", self.cfg["tones_enabled"])
-                self.notify(f"Transcription failed: {e}")
-            if kind != "partial":  # partials must not reset RECORDING to IDLE
-                self._set_state(self.IDLE)
+                engine.close()
+            except Exception:
+                pass
+
+    def _worker(self):
+        try:
+            self._load_model()
+            self.model_ready.set()
+            while not self._stop_watch.is_set():
+                try:
+                    session, audio = self.jobs.get(timeout=.2)
+                except queue.Empty:
+                    try:
+                        self._worker_tick()
+                    except Exception as exc:
+                        self.log(f"dictation housekeeping failed ({type(exc).__name__})")
+                    continue
+                try:
+                    self._handle_transcription(audio, session)
+                except Exception as exc:
+                    self.log(f"transcription failed ({type(exc).__name__})")
+                    self._end_session(session, message=(
+                        "Transcription failed. Try again or check the model in Settings."))
+                finally:
+                    # Do not pin audio in the idle worker or into the next job.
+                    del audio
+        finally:
+            self._close_engine(self.transcriber)
 
     def _build_transcriber(self, cfg):
         """Pick the transcription backend. The whisper.cpp Vulkan GPU backend is
@@ -515,25 +649,27 @@ class ROARApp:
             from backends.whispercpp_vulkan import WhisperCppVulkanBackend
             return WhisperCppVulkanBackend(
                 model_name=cfg["model"], language=cfg["language"],
-                models_dir=paths.models_dir(), log=self.log, accel=cfg)
+                models_dir=paths.models_dir(), log=self.log, accel=dict(cfg))
         return Transcriber(model_name=cfg["model"], language=cfg["language"],
-                           models_dir=paths.models_dir(), log=self.log, accel=cfg)
+                           models_dir=paths.models_dir(), log=self.log, accel=dict(cfg))
 
-    def _load_with_fallback(self):
+    def _load_with_fallback(self, *, allow_download=False):
         """Load the current transcriber; if the Vulkan GPU backend can't start,
         transparently rebuild on CTranslate2 (CPU/CUDA) and load that."""
+        self.transcriber.allow_download = allow_download
         try:
             self.transcriber.load()
         except Exception as e:
             if getattr(self.transcriber, "backend", None) == "whispercpp_vulkan":
-                self.log(f"Vulkan GPU backend unavailable ({e}); using CPU/CUDA")
+                self.log(f"Vulkan GPU backend unavailable ({type(e).__name__}); using CPU/CUDA")
                 try:
                     self.transcriber.close()
                 except Exception:
                     pass
                 self.transcriber = Transcriber(
                     model_name=self.cfg["model"], language=self.cfg["language"],
-                    models_dir=paths.models_dir(), log=self.log, accel=self.cfg)
+                    models_dir=paths.models_dir(), log=self.log, accel=dict(self.cfg),
+                    allow_download=False)
                 self.transcriber.load()
             else:
                 raise
@@ -581,6 +717,7 @@ class ROARApp:
         """Push the CURRENT engine acceleration facts to status.json (called
         after load + reload so diagnostics never show a stale fallback reason)."""
         dev = getattr(self.transcriber, "device", None)
+        self._reported_device = dev
         if dev == "cuda":
             device_label = "CUDA (GPU)"
         elif getattr(self.transcriber, "backend", None) == "whispercpp_vulkan":
@@ -589,84 +726,216 @@ class ROARApp:
             device_label = "CPU"
         status_mod.write_status(
             device=device_label,
+            active_model=getattr(self.transcriber, "active_model", None),
             backend=getattr(self.transcriber, "backend", None),
             compute_type=getattr(self.transcriber, "compute_type", None),
             cpu_threads=getattr(self.transcriber, "cpu_threads", None),
             fallback_reason=self._accel_fallback_reason())
 
-    def _handle_transcription(self, audio):
+    def _commit_session(self, session, expected):
+        """Commit once. Cancel can win until this point, before any side effect."""
+        with self.state_lock:
+            return (not self._shutting_down and self._session is session
+                    and session.advance(expected, "committed"))
+
+    def _verify_destination(self, target):
+        return (not self._shutting_down and target is not None
+                and window_focus.destination() == target)
+
+    def _handle_transcription(self, audio, session):
+        with self.state_lock:
+            if self._session is not session or not session.advance("queued", "decoding"):
+                return
         if not recorder_mod.passes_gate(audio, self.cfg["silence_rms_threshold"],
                                         self.cfg["min_duration_s"]):
-            self.log("recording gated (silence/too short) — nothing injected")
+            self._end_session(session, message="No speech detected. Check your microphone level.")
             return
-        _t0 = time.perf_counter()
-        raw = self.transcriber.transcribe(audio)
-        tr_ms = (time.perf_counter() - _t0) * 1000.0
-        if editing.is_scratch(raw):
-            self._scratch()
-            return
-        if (self.cfg.get("tts_readback_mode") == "on_command"
-                and raw.strip().lower().rstrip(".!?") in {
-                    "read that back", "read it back", "repeat that"}):
-            if self.last_transcript:
-                try:
-                    self.tts_service.speak(
-                        self.last_transcript, source="dictation_command",
-                        remember=False)
-                except Exception:
-                    self.notify("Read Aloud is unavailable. Dictation still works normally.")
-            else:
-                self.notify("There is no previous dictation to read.")
-            return
-        eff = self._effective_formatting()
-        prof = (context.profile_for(
-                    self._foreground_exe(),
-                    self._foreground_title(),
-                    self.cfg.get("app_profiles"))
-                if eff["profiles"] else {})
-        text = commands.process(
-            raw, self.cfg["replacements"],
-            eff["snippets"],
-            self.cfg.get("snippet_keyword", "snippet"),
-            cleanup=prof.get("cleanup", self.cfg.get("cleanup_enabled", True)),
-            discourse_fillers=(prof.get(
-                "discourse_fillers",
-                self.cfg.get("remove_discourse_fillers", False))
-                if eff["discourse"] else False),
-            capitalize=prof.get("capitalize", True),
-            mode=eff["mode"])
-        # Personal corrections last: they fix words the recognizer misheard, so
-        # they must apply to the final text (after cleanup/replacements) and
-        # never absorb the sentence's punctuation. Free in every edition.
-        text = corrections.apply(text, self.cfg.get("corrections"))
-        if not text:
-            self.log("empty transcript — nothing injected")
-            return
-        # ROAR Flow — spoken routing toggles consume the whole utterance.
-        route_cmd = routing.parse_route_command(raw)
-        if route_cmd is not None:
-            self._apply_route_command(route_cmd)
-            return
-        # ROAR Flow — automation rules fire before any text is delivered.
-        if access.can("automations.rules"):
-            matched = automations.match(
-                text, self.cfg.get("automation_rules") or [])
-            if matched.actions:
-                deps = actions_mod.build_deps(self)
-                for action in matched.actions:
-                    result = actions_mod.execute(action, deps)
-                    self.log(f"flow rule '{action.get('phrase')}' -> {result}")
-                text = matched.remaining_text
-                if not text:
+        start = time.monotonic()
+        try:
+            raw = self.transcriber.transcribe(audio)
+        except Exception:
+            if getattr(self.transcriber, "backend", None) != "whispercpp_vulkan":
+                raise
+            with self.state_lock:
+                if self._session is not session or self._shutting_down:
                     return
-        target = getattr(self, "_target_hwnd", None)
+            failed = self.transcriber
+            self._close_engine(failed)
+            self.transcriber = Transcriber(
+                model_name=self.cfg["model"], language=self.cfg["language"],
+                models_dir=paths.models_dir(), log=self.log, accel=dict(self.cfg),
+                force_device="cpu", allow_download=False)
+            self.transcriber.load()
+            self._rebuild_hotwords()
+            raw = self.transcriber.transcribe(audio)
+        decoded = time.monotonic()
+        tr_ms = (decoded - start) * 1000
+        with self.state_lock:
+            if self._session is not session or not session.advance("decoding", "processing"):
+                return
+            self._timings.add("transcribe", decoded - start)
+            self._timings.add("stop_to_text", decoded - session.stopped)
+        if getattr(self.transcriber, "device", None) != self._reported_device:
+            self._write_accel_status()
+            self.notify("GPU acceleration became unavailable. ROAR is using the CPU.")
+
+        target = session.target
+        eff = self._effective_formatting()
+        profile = (context.profile_for(target.exe, target.title, self.cfg.get("app_profiles"))
+                   if eff["profiles"] and target else {})
+        text = commands.process(
+            raw, self.cfg["replacements"], eff["snippets"],
+            self.cfg.get("snippet_keyword", "snippet"),
+            cleanup=profile.get("cleanup", self.cfg.get("cleanup_enabled", True)),
+            discourse_fillers=(profile.get("discourse_fillers",
+                self.cfg.get("remove_discourse_fillers", False)) if eff["discourse"] else False),
+            capitalize=profile.get("capitalize", True), mode=eff["mode"])
+        text = corrections.apply(text, self.cfg.get("corrections"))
+        with self.state_lock:
+            if self._session is not session:
+                return
+            self._timings.add("format", time.monotonic() - decoded)
+        if not text:
+            self._end_session(session)
+            return
+        destination_valid = self._verify_destination(target)
+        if not destination_valid:
+            self._recover_dictation(session, text, Delivery.NOT_SENT, destination_changed=True)
+            return
+
+        route_cmd = routing.parse_route_command(raw)
+        scratch = editing.is_scratch(raw)
+        speak_last = (self.cfg.get("tts_readback_mode") == "on_command"
+                      and raw.strip().lower().rstrip(".!?") in {
+                          "read that back", "read it back", "repeat that"})
+        matched = (automations.match(text, self.cfg.get("automation_rules") or [])
+                   if access.can("automations.rules") else None)
+        if scratch or speak_last or route_cmd is not None or (matched and matched.actions):
+            if not self._commit_session(session, "processing"):
+                return
+            if not self._verify_destination(target):
+                self._recover_dictation(session, text, Delivery.NOT_SENT, destination_changed=True)
+                return
+            if scratch:
+                self._scratch()
+            elif speak_last:
+                if self.last_transcript:
+                    self.tts_service.speak(
+                        self.last_transcript, source="dictation_command", remember=False)
+                else:
+                    self.notify("There is no previous dictation to read.")
+            elif route_cmd is not None:
+                self._apply_route_command(route_cmd)
+            else:
+                deps = actions_mod.build_deps(self, verify=lambda: self._verify_destination(target))
+                for action in matched.actions:
+                    if not self._verify_destination(target) or not access.can("automations.rules"):
+                        break
+                    result = actions_mod.execute(action, deps)
+                    self.log(f"flow action: {result.split(':', 1)[0]}")
+                if matched.remaining_text:
+                    self._complete_delivery(session, matched.remaining_text, audio, tr_ms)
+                    return
+            self._end_session(session)
+            return
         if (self.cfg.get("tts_enabled", False)
                 and self.cfg.get("tts_readback_mode") == "before"):
-            # Preview path routes to injection only (the preview IS the extra
-            # output moment); notes/clipboard/speak apply on the direct path.
-            self._preview_before_insert(text, audio, tr_ms, target)
+            self._preview_before_insert(text, audio, tr_ms, session)
+        elif self._commit_session(session, "processing"):
+            self._complete_delivery(session, text, audio, tr_ms)
+
+    def _complete_delivery(self, session, text, audio, tr_ms, *, routes=True):
+        target = session.target
+        if not self._verify_destination(target):
+            self._recover_dictation(session, text, Delivery.NOT_SENT, destination_changed=True)
             return
-        self._deliver(text, audio, tr_ms, target)
+        try:
+            outcome = (self._deliver(text, audio, tr_ms, target) if routes else
+                       self._inject_final(text, audio, tr_ms, target))
+        except Exception as exc:
+            self.log(f"delivery failed ({type(exc).__name__})")
+            outcome = Delivery.UNCERTAIN
+        if outcome is Delivery.SENT:
+            self._end_session(session, completed=True)
+        else:
+            self._recover_dictation(session, text, outcome)
+
+    def _recover_dictation(self, session, text, outcome, destination_changed=False):
+        with self.state_lock:
+            if (self._shutting_down or self._session is not session or
+                    session.phase not in {"processing", "committed"}):
+                return
+            offered = self._recovery.offer(text, outcome)
+            status_mod.write_status(last_injection_status=outcome.value)
+            if not offered:
+                message = "Dictation could not be inserted. Try a shorter dictation."
+            elif destination_changed:
+                message = "Dictation ready — destination changed."
+            elif outcome is Delivery.UNCERTAIN:
+                message = "Insertion may be incomplete. Copy the dictation from the ROAR menu."
+            else:
+                message = "Dictation ready — insertion was blocked."
+            self._end_session(session, message=message, recovery=offered)
+
+    def _recovery_available(self, retry=False):
+        with self.state_lock:
+            return self._recovery.available() and (
+                not retry or self._recovery.item.outcome is Delivery.NOT_SENT)
+
+    def _clear_recovery(self):
+        self._recovery.clear()
+        if self.overlay is not None and self._session is None:
+            self.overlay.hide()
+        try:
+            self.icon.update_menu()
+        except Exception:
+            pass
+
+    def _discard_recovery(self):
+        with self.state_lock:
+            self._clear_recovery()
+
+    def _copy_recovery(self):
+        import pyperclip
+
+        with self.state_lock:
+            item = self._recovery.get()
+            if item is None:
+                return
+            try:
+                pyperclip.copy(item.text)
+            except Exception:
+                self.notify("Clipboard is busy. Try Copy recovered text again.")
+            else:
+                self._clear_recovery()
+                self.notify("Recovered dictation copied.")
+
+    def _retry_recovery(self):
+        """Only the recovery hotkey can select the currently focused destination."""
+        with self.state_lock:
+            item = self._recovery.get()
+            if (item is None or item.outcome is not Delivery.NOT_SENT
+                    or self.state != self.IDLE or self._shutting_down):
+                return
+            target = window_focus.destination()
+            if target is None:
+                self.notify("Focus an editable destination before retrying.")
+                return
+            session = Session(target, time.monotonic(), phase="committed")
+            self._session = session
+            self._clear_recovery()
+            self._set_state(self.TRANSCRIBING)
+        # Text only. Recovery cannot replay Flow, speech, history or retention.
+        def insert():
+            outcome = injector.inject_guarded(
+                item.text, self.cfg["paste_fallback"], lambda: self._verify_destination(target))
+            if outcome is Delivery.SENT:
+                status_mod.write_status(last_injection_status=outcome.value)
+                self._end_session(session, completed=True)
+            else:
+                self._recover_dictation(session, item.text, outcome)
+
+        threading.Thread(target=insert, name="ROAR-recovery", daemon=True).start()
 
     # -- ROAR Flow: multi-channel delivery ---------------------------------
 
@@ -694,134 +963,111 @@ class ROARApp:
             self.notify(f"Flow: {name} route {'on' if on else 'off'}.")
 
     def _deliver(self, text, audio, tr_ms, target):
-        """Deliver final text to every active output. Injection is always the
-        first output and keeps all its existing side effects (history,
-        milestones, scratch stack); extra routes are strictly additive."""
-        # getattr: partially-constructed apps (tests, early callbacks) may not
-        # have session routes yet — behave as all-off, exactly like startup.
-        routes = getattr(self, "_routes",
-                         {"clipboard": False, "notes": False, "speak": False})
-        session = (dict(routes) if access.can("routing.multi")
-                   else {k: False for k in routes})
+        """Deliver configured extra routes only after confirmed insertion."""
+        outcome = self._inject_final(text, audio, tr_ms, target)
+        if outcome is not Delivery.SENT or not access.can("routing.multi"):
+            return outcome
+        routes = dict(self._routes)
         if access.can("routing.per_app"):
-            # RECORDING-time exe: rules follow the app the dictation was aimed
-            # at (same authority as the injection focus guard), never whatever
-            # got focused while transcription ran.
-            exe = getattr(self, "_target_exe", None) or self._foreground_exe()
-            session = routing.effective_routes(
-                session, self.cfg.get("route_profiles") or {}, exe)
-        if getattr(self, "_notes_broken", False):
-            session["notes"] = False   # paused after a write failure
-        route_cfg = {f"route_{k}": v for k, v in session.items()}
-        outputs = routing.active_outputs(route_cfg)
-        if outputs == ("inject",):
-            self._inject_final(text, audio, tr_ms, target)
-            return
+            routes = routing.effective_routes(
+                routes, self.cfg.get("route_profiles") or {}, target.exe)
+        if self._notes_broken:
+            routes["notes"] = False
+        if not any(routes.values()):
+            return outcome
         import datetime
-
         import pyperclip
 
         handlers = {
-            "inject": lambda t: self._inject_final(t, audio, tr_ms, target),
             "clipboard": pyperclip.copy,
             "notes": lambda t: routing.append_notes(
-                self._notes_path(),
-                routing.notes_line(t, datetime.datetime.now())),
-            "speak": lambda t: self.tts_service.speak(
-                t, source="flow_route", remember=False),
+                self._notes_path(), routing.notes_line(t, datetime.datetime.now())),
+            "speak": lambda t: self.tts_service.speak(t, source="flow_route", remember=False),
         }
-        status = routing.deliver(text, outputs, handlers, self.log)
-        if str(status.get("notes", "")).startswith("error"):
-            # Pause notes EVERYWHERE it can come from (session toggle AND
-            # per-app pins) — flipping only the session toggle would let a
-            # pinned-ON rule re-fire the failure, and the toast, every single
-            # dictation. One honest notification; unpaused when the notes path
-            # changes or notes is deliberately toggled back on.
-            self._routes["notes"] = False
-            self._notes_broken = True
-            self.notify("Notes file couldn't be written — notes routing is "
-                        "paused. Fix the path in Settings → Flow, or toggle "
-                        "the notes route back on to retry.")
+        for name, enabled in routes.items():
+            if not enabled or self._shutting_down:
+                continue
+            try:
+                handlers[name](text)
+            except Exception as exc:
+                self.log(f"{name} route failed ({type(exc).__name__})")
+                if name == "notes":
+                    self._routes["notes"] = False
+                    self._notes_broken = True
+                    self.notify("Notes route paused. Fix the path in Settings → Flow or turn it on again.")
+        return outcome
 
     def _inject_final(self, text, audio, tr_ms, target):
-        with self.state_lock:
-            if self.state == self.RECORDING:
-                self.notify("New dictation started — the pending read-back was not inserted.")
-                return
+        started = time.monotonic()
+        outcome = injector.inject_guarded(
+            text, self.cfg["paste_fallback"], lambda: self._verify_destination(target))
+        elapsed = time.monotonic() - started
+        self._timings.add("insert", elapsed)
+        if outcome is not Delivery.SENT:
+            if outcome is Delivery.UNCERTAIN:
+                self._inject_stack.clear()
+            return outcome
         self.last_transcript = text
-        hwnd = self._foreground_hwnd()
-        if target is not None and hwnd != target:
-            # text landing in the wrong app is the one unforgivable failure —
-            # refuse rather than type into whatever got focus meanwhile
-            recorder_mod.play_tone("error", self.cfg["tones_enabled"])
-            self.notify("Focus changed — ROAR did not type.")
-            self.log("focus changed between recording and injection — skipped")
-            return
-        _t1 = time.perf_counter()
-        injector.inject_text(text, paste_fallback=self.cfg["paste_fallback"])
-        inj_ms = (time.perf_counter() - _t1) * 1000.0
-        self.log(f"injected {len(text)} chars")
         status_mod.write_status(
-            last_injection_status="injected",
+            last_injection_status=outcome.value,
             last_record_duration_ms=round(len(audio) / recorder_mod.SAMPLE_RATE * 1000),
             last_transcription_duration_ms=round(tr_ms),
-            last_injection_duration_ms=round(inj_ms),
-            last_latency_seconds=round(tr_ms / 1000, 2),
-            device=("CUDA (GPU)" if getattr(self.transcriber, "device", None) == "cuda" else "CPU"),
-            compute_type=getattr(self.transcriber, "compute_type", None),
-            backend=getattr(self.transcriber, "backend", None),
-            fallback_reason=self._accel_fallback_reason())
+            last_injection_duration_ms=round(elapsed * 1000),
+            last_latency_seconds=round(tr_ms / 1000, 2))
         rid = record_history(self.history, self.cfg, text,
                              model=self.transcriber.active_model, audio=audio,
                              duration_s=len(audio) / recorder_mod.SAMPLE_RATE)
-        self._inject_stack.push(injector.prepare(text), hwnd, rid)
+        self._inject_stack.push(injector.prepare(text), target, rid)
         self._check_milestones(text, rid)
         self._dictation_count += 1
-        if self._dictation_count % 25 == 0:  # signature words drift slowly
+        if self._dictation_count % 25 == 0:
             self._rebuild_hotwords()
-        if (self.cfg.get("tts_enabled", False)
-                and self.cfg.get("tts_readback_mode") == "after"):
+        if self.cfg.get("tts_enabled", False) and not self._shutting_down:
             try:
-                self.tts_service.speak(
-                    text, source="dictation_readback", remember=False)
+                if self.cfg.get("tts_readback_mode") == "after":
+                    self.tts_service.speak(text, source="dictation_readback", remember=False)
+                elif self.cfg.get("tts_spoken_status_enabled", False):
+                    self.tts_service.speak("Dictation complete.", source="status", remember=False)
             except Exception:
                 self.notify("Dictation was inserted. Read-back is unavailable.")
-        elif (self.cfg.get("tts_enabled", False)
-              and self.cfg.get("tts_spoken_status_enabled", False)):
-            try:
-                self.tts_service.speak(
-                    "Dictation complete.", source="status", remember=False)
-            except Exception:
-                pass
+        return outcome
 
-    def _preview_before_insert(self, text, audio, tr_ms, target):
-        """Speak, then use a standard keyboard/Narrator-friendly decision box."""
-        def decide(outcome):
-            if outcome != "completed":
+    def _preview_before_insert(self, text, audio, tr_ms, session, expected="processing"):
+        token = object()
+        with self.state_lock:
+            if self._session is not session or not session.advance(expected, "preview"):
                 return
-            result = self._readback_decision(
-                "Preview complete.\n\n"
-                "Yes: Accept and insert\nNo: Repeat\nCancel: Cancel")
-            if result == 6:  # IDYES
-                self._inject_final(text, audio, tr_ms, target)
-            elif result == 7:  # IDNO
-                try:
-                    self.tts_service.speak(
-                        text, source="dictation_preview", remember=False,
-                        on_complete=decide)
-                except Exception:
-                    pass
+            session.preview_token = token
+            if self.overlay is not None and self.cfg.get("overlay_enabled", True):
+                self.overlay.show_status("transcribing", "Read-back • Esc to cancel")
+
+        def decide(outcome):
+            with self.state_lock:
+                if (self._session is not session or session.preview_token is not token
+                        or not session.advance("preview", "review")):
+                    return
+            if outcome == "completed":
+                result = self._readback_decision(
+                    "Preview complete.\n\nYes: Accept and insert\nNo: Repeat\nCancel: Cancel")
+            elif outcome == "unavailable":
+                result = self._readback_decision(
+                    "Local read-back is unavailable.\n\nYes: Accept and insert\nCancel: Cancel")
+            else:
+                result = 0
+            if result == 6 and self._commit_session(session, "review"):
+                self._complete_delivery(session, text, audio, tr_ms, routes=False)
+            elif result == 7 and outcome == "completed":
+                self._preview_before_insert(text, audio, tr_ms, session, expected="review")
+            else:
+                self._end_session(session)
 
         try:
-            self.tts_service.speak(
-                text, source="dictation_preview", remember=False,
-                on_complete=decide)
+            if self.tts_service.speak(text, source="dictation_preview", remember=False,
+                                      on_complete=decide):
+                return
         except Exception:
-            result = self._readback_decision(
-                "The local voice is unavailable. Dictation is unchanged.\n\n"
-                "Yes: Accept and insert\nCancel: Cancel")
-            if result == 6:
-                self._inject_final(text, audio, tr_ms, target)
+            pass
+        decide("unavailable")
 
     @staticmethod
     def _readback_decision(message):
@@ -958,14 +1204,15 @@ class ROARApp:
             self.log(f"milestone check failed: {e}")
 
     def _scratch(self):
-        """Undo the last injection — only into the SAME window it went to."""
-        entry = self._inject_stack.pop_if(self._foreground_hwnd())
+        """Undo only in the same validated destination as the last injection."""
+        target = window_focus.destination()
+        entry = self._inject_stack.pop_if(target) if self._verify_destination(target) else None
         if entry is None:
             recorder_mod.play_tone("error", self.cfg["tones_enabled"])
             self.log("scratch refused — nothing typed here to undo")
             return
         n = editing.keystroke_len(entry.typed)
-        if send_backspaces(n) is False:
+        if not injector.backspace_guarded(n, lambda: self._verify_destination(target)):
             recorder_mod.play_tone("error", self.cfg["tones_enabled"])
             self.log(f"scratch failed — backspaces did not land; keeping history")
             return
@@ -1000,6 +1247,15 @@ class ROARApp:
         return Menu(
             Item(lambda item: self._status_text(), None, enabled=False),
             Item("Copy last transcript", self._copy_last),
+            Item("Cancel dictation (Esc)", self._cancel_dictation,
+                 enabled=lambda item: self._session is not None and
+                 self._session.phase != "committed"),
+            Item("Copy recovered text", self._copy_recovery,
+                 visible=lambda item: self._recovery_available()),
+            Item("Discard recovered text", self._discard_recovery,
+                 visible=lambda item: self._recovery_available()),
+            Item("Retry after focusing destination (Ctrl+Alt+F10)", None, enabled=False,
+                 visible=lambda item: self._recovery_available(retry=True)),
             Item("Model", Menu(*[model_item(m) for m in MODEL_CHOICES])),
             Item("Input device", Menu(device_items)),
             Item("Fallback paste mode", self._toggle_paste,
@@ -1062,6 +1318,18 @@ class ROARApp:
     # -- the movable mic fob ----------------------------------------------
 
     def _on_fob_menu(self, action):
+        if action == "cancel":
+            self._cancel_dictation()
+            return
+        if action == "copy_recovery":
+            self._copy_recovery()
+            return
+        if action == "discard_recovery":
+            self._discard_recovery()
+            return
+        if action == "retry_help":
+            self.notify("Focus the destination, then press Ctrl+Alt+F10 to retry.")
+            return
         """Right-click menu on the fob (called from the overlay's Tk thread;
         every branch is thread-safe or hops threads itself)."""
         if action == "scratch":
@@ -1146,7 +1414,7 @@ class ROARApp:
         with self.cfg_lock:
             self.cfg["model"] = name
             config_mod.save(self.cfg)
-        self.jobs.put(("reload", name))
+        self._reload_requested.set()
 
     def _set_device(self, idx):
         with self.cfg_lock:
@@ -1218,7 +1486,7 @@ class ROARApp:
                             self._register_hotkeys()
                             self.notify("Hotkeys updated")
                         elif action == "reload_model":
-                            self.jobs.put(("reload", arg))
+                            self._reload_requested.set()
                         elif action == "set_device":
                             self.recorder.device = arg
                         elif action == "rebuild_hotwords":
@@ -1228,6 +1496,7 @@ class ROARApp:
                                 self.overlay.set_fob(
                                     self.cfg.get("fob_enabled", True),
                                     self.cfg.get("fob_pos"))
+                                self.overlay.set_appearance(self.cfg.get("appearance", "dark"))
                         elif action == "notes_path_changed":
                             self._notes_broken = False  # new path: retry notes
                         elif action == "reload_tts_config":
@@ -1241,6 +1510,21 @@ class ROARApp:
                                 self.log(f"Point & Speak sync failed: {e}")
             except OSError:
                 pass  # config briefly missing/locked — retry next tick
+            with self.state_lock:
+                if self._recovery.item is not None and self._recovery.get() is None:
+                    self._clear_recovery()
+                session = self._session
+                listening = session is not None and session.phase == "listening"
+            if listening:
+                problem = self.recorder.health()
+                if problem:
+                    with self.state_lock:
+                        if self._session is session and session.phase == "listening":
+                            if problem == recorder_mod.RECORD_LIMIT_MESSAGE:
+                                self._finish_recording()
+                            else:
+                                self._cancel_dictation()
+                            self.notify(problem)
             # Home-dashboard remote controls (flagged off by default). Only
             # fixed command names cross; never user data.
             if self.cfg.get("dashboard_controls", False):
@@ -1251,6 +1535,10 @@ class ROARApp:
                 except Exception as e:
                     self.log(f"dashboard command failed: {e}")
             self._purge_ticks += 1
+            if self._purge_ticks % 5 == 0:
+                with self.state_lock:
+                    if not self._shutting_down:
+                        status_mod.write_status(state=self.state)
             if self._purge_ticks == 1 or self._purge_ticks % 1800 == 0:  # first + ~hourly
                 try:
                     self.history.purge_expired(self.cfg.get("audio_retention_days", 0))
@@ -1260,8 +1548,15 @@ class ROARApp:
 
     # -- lifecycle -------------------------------------------------------------
     def _quit(self):
-        self._shutting_down = True
-        self._stop_watch.set()
+        with self.state_lock:
+            if self._shutting_down:
+                return
+            self._shutting_down = True
+            self._stop_watch.set()
+            self._cancel_dictation()
+            self._clear_recovery()
+            self.last_transcript = ""
+            self._inject_stack.clear()
         if self._listen_session is not None:
             try:
                 self._listen_session.stop()
@@ -1288,8 +1583,12 @@ class ROARApp:
             pass
         if self.overlay is not None:
             self.overlay.stop()
-        self.jobs.put(None)
+        if self._capture_thread is not None:
+            self._capture_thread.join(timeout=1)
+        if getattr(self.transcriber, "backend", None) == "whispercpp_vulkan":
+            self._close_engine(self.transcriber)
         self.worker.join(timeout=5)
+        status_mod.write_status(state="offline", session_started_at=0)
         try:
             self.history.close()
         except Exception:
@@ -1321,14 +1620,15 @@ class ROARApp:
     def run(self):
         # Seed the Home-dashboard status file for this run (session start).
         status_mod.write_status(state=self.state, session_started_at=time.time(),
-                                session_word_count=0)
+                                session_word_count=0, **dict.fromkeys(TIMING_FIELDS, 0))
         # Ignore any command file left over from a previous run.
         self._last_cmd_ts = time.time()
         import overlay as overlay_mod
         self.overlay = overlay_mod.Overlay(
             on_tap=self._on_toggle,
             on_menu=self._on_fob_menu,
-            on_move=self._on_fob_moved)
+            on_move=self._on_fob_moved,
+            appearance=self.cfg.get("appearance", "dark"))
         self.overlay.start()
         self.overlay.set_fob(self.cfg.get("fob_enabled", True),
                              self.cfg.get("fob_pos"))

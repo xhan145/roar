@@ -307,6 +307,7 @@ class SettingsAPI:
             "dictation_state": "idle", "active_profile": NA,
             "active_profile_description": "", "current_model": NA,
             "current_device": NA, "injection_method": NA,
+            "current_engine": NA, "recent_dictation_ms": None,
             "paste_fallback_enabled": False, "autostart_enabled": False,
             "session_duration_seconds": 0, "session_word_count": 0,
             "last_latency_seconds": None, "last_transcription_preview": "",
@@ -364,13 +365,21 @@ class SettingsAPI:
                 out["dictation_state"] = st.get("state", "idle")
                 if st.get("device"):
                     out["current_device"] = st["device"]
+                if st.get("active_model"):
+                    out["current_model"] = st["active_model"]
+                out["current_engine"] = {
+                    "ct2": "Faster-Whisper",
+                    "whispercpp_vulkan": "whisper.cpp",
+                }.get(st.get("backend"), NA)
+                if st.get("perf_stop_to_finish_count"):
+                    out["recent_dictation_ms"] = st.get("perf_stop_to_finish_median_ms")
                 if st.get("last_injection_status"):
                     out["last_injection_status"] = st["last_injection_status"]
                 started = st.get("session_started_at") or 0
                 if started:
                     out["session_duration_seconds"] = max(0, int(_time.time() - started))
                 upd = st.get("updated_at")
-                out["is_running"] = bool(upd and (_time.time() - upd) < 15)
+                out["is_running"] = bool(started and upd and (_time.time() - upd) < 15)
         except Exception:
             pass
         # History-derived: last transcription + word tallies.
@@ -1129,6 +1138,8 @@ class SettingsAPI:
         info["compute_type"] = st.get("compute_type") or cfg.get("compute_type", "auto")
         info["cpu_threads"] = st.get("cpu_threads")
         info["last_transcription_duration_ms"] = st.get("last_transcription_duration_ms")
+        info["active_model"] = st.get("active_model")
+        info.update((key, st[key]) for key in diagnostics.FIELDS if key in st)
         info["fallback_reason"] = st.get("fallback_reason")
         for key in (
                 "tts_state", "tts_engine_version", "tts_model_status",

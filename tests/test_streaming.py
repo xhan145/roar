@@ -1,6 +1,7 @@
 import numpy as np
 
 import recorder
+from session_guard import Session
 
 
 def test_tail_window_short_passthrough():
@@ -56,7 +57,7 @@ class _StubOverlay:
 def _partial_app(tmp_path):
     from tests.test_capture_integration import _make_app
     a = _make_app(tmp_path)
-    a._session_gen = 3
+    a._session = Session(None, 0.0)
     a.overlay = _StubOverlay()
     a.cfg["streaming_preview"] = True
     a.state = a.RECORDING
@@ -70,14 +71,14 @@ def _partial_app(tmp_path):
 
 def test_partial_stale_generation_skipped(tmp_path):
     a, calls = _partial_app(tmp_path)
-    a._handle_partial(2)   # stale gen
+    a._handle_partial(Session(None, 0.0))  # stale session
     assert calls == [] and a.overlay.partials == []
     a.history.close()
 
 
 def test_partial_live_generation_previews(tmp_path):
     a, calls = _partial_app(tmp_path)
-    a._handle_partial(3)
+    a._handle_partial(a._session)
     assert calls == [recorder.SAMPLE_RATE]        # tail-windowed snapshot
     assert a.overlay.partials == ["partial words"]
     a.history.close()
@@ -86,6 +87,6 @@ def test_partial_live_generation_previews(tmp_path):
 def test_partial_respects_preview_toggle(tmp_path):
     a, calls = _partial_app(tmp_path)
     a.cfg["streaming_preview"] = False
-    a._handle_partial(3)
+    a._handle_partial(a._session)
     assert calls == []
     a.history.close()

@@ -13,10 +13,10 @@ class WindowsHotkeys:
         import keyboard
         keyboard.hook(self._on_key_event)
         try:
-            keyboard.add_hotkey(self._toggle, self._on_toggle)
+            keyboard.add_hotkey(self._toggle, self._on_toggle, trigger_on_release=True)
         except ValueError:
             keyboard.add_hotkey(self._toggle.replace("windows", "left windows"),
-                                self._on_toggle)
+                                self._on_toggle, trigger_on_release=True)
 
     def stop(self):
         import keyboard
