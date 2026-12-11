@@ -24,6 +24,12 @@ def test_purchase_urls_are_https():
         assert url.startswith("https://")
 
 
+def test_purchase_urls_use_official_roar_website():
+    for edition in cc.PAID_EDITIONS:
+        assert cc.PRICING[edition]["purchase_url"] == "https://getroar.tech/#pricing"
+    assert cc.PRICING["core"]["purchase_url"] is None
+
+
 def test_only_public_key_shipped():
     assert "BEGIN PUBLIC KEY" in cc.LICENSE_PUBLIC_KEY_PEM
     assert "PRIVATE KEY" not in cc.LICENSE_PUBLIC_KEY_PEM

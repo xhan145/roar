@@ -1,7 +1,7 @@
 # ROAR
 
 <!-- ROAR-VERSION -->
-**Version:** v0.35.2
+**Version:** v0.36.0
 <!-- /ROAR-VERSION -->
 
 
@@ -126,7 +126,11 @@ ROAR is not trying to be a giant writing suite. It is a small, sharp desktop too
 
 ## Current Status
 
-Current app version: `0.35.2` (`paths.APP_VERSION`).
+Current app version: `0.36.0` (`paths.APP_VERSION`).
+
+**Release status:** v0.36.0 is in preparation. The published desktop installer
+remains v0.35.2 until a new package passes release checks and is published.
+See [verified downloads](https://getroar.tech/#download).
 
 **Linux Preview:** Windows remains the primary supported platform. An Ubuntu
 24.04/X11 x86_64 AppImage preview build is documented in
@@ -210,8 +214,9 @@ accounts, subscriptions, auto-updating, background network calls, local LLM
 rewriting, storing window titles. (Spoken-symbol substitution exists ONLY in
 the opt-in Code formatting mode — never in Clean or Raw.)
 
-Note: `v0.20.1` is the current source version; installers for it are produced
-by the release scripts below — the newest *published* tag may trail this.
+Note: the milestone list above is historical. See the version badge and Current
+Status section for the current source version; the published installer may lag
+behind the source during release preparation.
 
 **Version parity:** `scripts/roar_versions.py` is the single source of truth check — it reads each ROAR component's canonical version, syncs the README version badge + version-asserting tests, and writes `VERSIONS.md`. A pre-commit hook runs `--check` so docs/tests can't drift. Run `python scripts/roar_versions.py --fix` after any version bump.
 
