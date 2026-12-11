@@ -1,16 +1,25 @@
 # Changelog
 
-## v0.36.0 — Unreleased
+## v0.36.0 — Precision & Flow (release candidate)
 
-- Purchase and upgrade links now target ROAR's Cloudflare-hosted official
-  website at `https://getroar.tech/#pricing`, rather than the old GitHub Pages
-  address. Existing prices, offline license validation, and feature grants
-  are unchanged.
-- Source version, README version badge and version assertions are synchronized.
+- Dictation checks the destination you started in before sending text. Press
+  Esc to cancel a pending dictation. Repeated results are consumed once.
+- If ROAR cannot insert safely, copy or discard the recovered text from the
+  microphone fob or tray menu. When ROAR confirms it sent no input, focus your
+  chosen destination and press Ctrl+Alt+F10 to try once. Recovery expires
+  after two minutes or when you start another dictation. Core includes recovery.
+- The fob shows microphone startup, listening, transcription, completion and
+  recovery. Static states use fewer redraws, and the fob follows display work
+  areas and Windows scaling.
+- Long recordings use smaller preview buffers. Microphone capture can retry
+  the device's native sample rate, and the tray can recover from stream
+  interruption or a failed model run.
+- Dictation formatting protects written URLs, paths, quoted text and technical
+  identifiers. Home shows the active engine and recent dictation timing.
+- Buy and upgrade from the official [ROAR pricing page](https://getroar.tech/#pricing).
 
-**Release preparation:** no v0.36.0 installer is published yet. Keep serving the
-verified v0.35.2 desktop packages until the new build and upgrade smoke tests
-pass and its release assets and checksums are available.
+Windows Stable on the website remains v0.35.2 pending publication of a verified
+release.
 
 ## v0.35.2 — 2026-08-02 — installer honesty, continued
 

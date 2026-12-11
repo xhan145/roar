@@ -7,7 +7,7 @@
 
 **Local voice-to-text for Windows. Speak. Release. Type.**
 
-ROAR is a free, local-first Windows dictation tray app inspired by fast push-to-talk tools like Wispr Flow. Hold your hotkey, speak naturally, release, and ROAR types the transcript into whatever app is focused.
+ROAR is a free, local-first Windows dictation tray app inspired by fast push-to-talk tools like Wispr Flow. Focus your destination, hold your hotkey, speak, and release to type there.
 
 No cloud. No telemetry. No account. Your voice stays on your machine.
 
@@ -20,7 +20,7 @@ ROAR turns your Windows PC into a private dictation engine:
 1. Hold your push-to-talk hotkey.
 2. Speak.
 3. Release the hotkey.
-4. ROAR transcribes locally and types the result into the focused app.
+4. ROAR transcribes locally and verifies the destination before typing.
 
 It is designed for notes, messages, prompts, documents, coding workflows, support replies, and any text field where typing slows you down.
 
@@ -56,9 +56,12 @@ It is designed for notes, messages, prompts, documents, coding workflows, suppor
   - Runs quietly in the background.
   - Settings window available from the tray.
 
-- **Focused-app text injection**
-  - Types into the active app.
-  - Clipboard fallback is available when direct injection is not ideal.
+- **Session Guard and recovery**
+  - Start with the destination focused. Press Esc to cancel pending dictation.
+  - Use the ROAR tray or fob menu to copy or discard a recovered dictation.
+  - To retry a confirmed non-delivery, focus the intended field and press Ctrl+Alt+F10.
+    Recovery expires after two minutes or when you start your next dictation.
+  - Clipboard paste remains available as an explicit setting.
 
 - **Settings UI**
   - Configure startup behavior.
