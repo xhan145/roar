@@ -47,7 +47,9 @@ The repeat used 12 inferences per leg after the package build, with the source b
 | Working set | 419.36 / 419.39 MiB | 418.94 / 418.99 MiB |
 | Idle benchmark process CPU | 0 / 0% | 0 / 0% |
 
-Preview median fell about 94% in the repeat. Warm inference median rose about 30%, while p95 differed by less than 1%. The measured variation across repeats and unchanged CPU decode path leave the median regression unattributed. Include an interleaved CPU latency retest in release qualification. This host provided no CUDA VRAM measurement.
+Preview median fell about 94% in the repeat. Warm inference median rose about 30%, while p95 differed by less than 1%. The source change leaves the CPU decode path intact, and the separate legs show substantial host variation.
+
+An interleaved CPU retest kept two warm models in the same process, loaded from the same cache with the same settings. It imported the baseline `transcriber.py` from the archived `d66a0bf` tree and alternated baseline-first and candidate-first order across eight pairs. Baseline inference was **4,287.94 ms median / 7,331.57 ms p95**. Candidate inference was **4,109.35 ms median / 5,723.77 ms p95**. Every transcript matched. The sequential median increase did not reproduce in that paired sample. The repeat supports the preview allocation improvement. Full editor delivery timing remains an open release check. This host provided no CUDA VRAM measurement.
 
 Reproduce with `python scripts/benchmark_precision_flow.py --models-dir "<local ROAR models>" --iterations 20` using a cached English model. The benchmark refuses network model access.
 
@@ -69,7 +71,7 @@ The build ran `python -m PyInstaller roar.spec --noconfirm`, followed by `bash s
 - Dictate, cancel and recover in native Windows editors, browsers including same-caption tabs, and elevated applications. Verify copy and discard, confirmed-zero retry, partial delivery and no duplicate Flow effects.
 - Exercise unplug, default-input change, Bluetooth loss, permission denial, no device, sleep/resume and quit during inference. Check fob states, reduced motion, keyboard access, mixed-DPI monitors and monitor disconnect.
 - Validate CUDA initialization and memory fallback on an NVIDIA system. The test host has Intel Iris Xe.
-- Repeat the warm CPU latency comparison with interleaved legs or controlled power and other host activity.
+- Measure complete Windows hotkey-to-editor timing on a controlled desktop workload.
 - Publish only after approval and gates pass. Then generate the manifest from the genuine release asset and verify its URL, notes, size and checksum on Cloudflare, preserving the Linux Preview and Android Recovery channels.
 
 Known platform limits and commercial risks are in the [security and privacy review](V036_RED_TEAM.md).
