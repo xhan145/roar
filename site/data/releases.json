@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "repository": "xhan145/roar",
-  "generated_at": "2026-08-06T12:00:00Z",
+  "generated_at": "2026-12-11T18:15:00Z",
   "platforms": {
     "windows": {
       "available": true,
       "channel": "stable",
       "version": "0.35.2",
-      "release_name": "ROAR v0.35.2 \u2014 installer honesty, continued",
+      "release_name": "ROAR v0.35.2 — installer honesty, continued",
       "published_at": "2026-08-03T19:20:31Z",
       "architecture": "x86_64",
       "package_type": "exe",
@@ -18,8 +18,22 @@
       "release_notes_url": "https://github.com/xhan145/roar/releases/tag/v0.35.2"
     },
     "linux": {
-      "available": false,
-      "channel": "preview"
+      "available": true,
+      "channel": "preview",
+      "version": "0.35.2",
+      "release_name": "ROAR v0.35.2 — installer honesty, continued",
+      "published_at": "2026-08-03T19:20:31Z",
+      "architecture": "x86_64",
+      "package_type": "AppImage",
+      "asset_name": "ROAR-Linux-0.35.2-x86_64.AppImage",
+      "asset_url": "https://github.com/xhan145/roar/releases/download/v0.35.2/ROAR-Linux-0.35.2-x86_64.AppImage",
+      "asset_size_bytes": 162630136,
+      "sha256": "fa7dd2340a2076075cf861644577bd9aa52848fb19278111e99a17667f3f4082",
+      "release_notes_url": "https://github.com/xhan145/roar/releases/tag/v0.35.2",
+      "tested_environments": [
+        "Ubuntu 24.04 (x86_64, X11)"
+      ],
+      "known_limitations_url": "/linux/"
     }
   }
 }
