@@ -6,6 +6,7 @@ import re
 import commercial_config as cc
 
 SITE = pathlib.Path("site/index.html")
+STUDIO = pathlib.Path("site/ROAR-modern-studio.html")
 
 
 def _html():
@@ -21,28 +22,22 @@ def _block_for(display_name):
     return next(b for b in _card_blocks() if display_name in b)
 
 
-def test_all_four_editions_are_named():
-    html = _html()
-    for entry in cc.PRICING.values():
-        assert entry["display_name"] in html, entry["display_name"]
+def test_only_public_editions_have_pricing_cards():
+    names = re.findall(r"<h3>(ROAR (?:Core|Pro|Developer|Supporter))</h3>", _html())
+    assert names == [cc.PRICING[key]["display_name"] for key in ("core", "pro", "developer")]
 
 
-def test_canonical_price_labels_render():
-    html = _html()
-    assert "$19" in html and "$29" in html and "$49" in html
-
-
-def test_no_stale_supporter_price():
-    # $99 was the OLD Supporter price and must be gone entirely.
-    assert "$99" not in _html()
+def test_supporter_is_absent_from_public_pricing_and_checkout():
+    for path in (SITE, STUDIO):
+        html = path.read_text(encoding="utf-8")
+        assert "supporter" not in html.lower(), path
+        assert "$49" not in html and "$99" not in html, path
 
 
 def test_price_belongs_to_the_right_card():
-    """$29 and $49 are still valid prices — but only for the right editions,
-    so check each card's own block rather than banning the numbers."""
-    assert "$19" in _block_for("ROAR Pro")
-    assert "$29" in _block_for("ROAR Developer")
-    assert "$49" in _block_for("ROAR Supporter")
+    for key in ("pro", "developer"):
+        edition = cc.PRICING[key]
+        assert f"${edition['price_usd']}" in _block_for(edition["display_name"])
     core = _block_for("ROAR Core")
     assert "Free" in core
     assert "$" not in core.split("<ul>")[0]
@@ -60,14 +55,6 @@ def test_both_recommendation_labels_present():
     assert "Best for developers" in _block_for("ROAR Developer")
 
 
-def test_supporter_card_claims_no_exclusive_features():
-    supporter = _block_for("ROAR Supporter")
-    assert "Everything in Developer" in supporter
-    for overclaim in ("lifetime support", "priority support", "tax",
-                      "donation", "charit"):
-        assert overclaim not in supporter.lower(), overclaim
-
-
 def test_trust_copy_present():
     html = _html()
     for phrase in ("One payment. No subscription.", "No account required",
@@ -80,7 +67,7 @@ def test_trust_copy_present():
 
 
 def test_every_paid_card_states_v1x_updates():
-    for edition in ("ROAR Pro", "ROAR Developer", "ROAR Supporter"):
+    for edition in ("ROAR Pro", "ROAR Developer"):
         assert "All v1.x updates included" in _block_for(edition), edition
 
 

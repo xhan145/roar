@@ -18,7 +18,8 @@ development **without** compromising the privacy promise.
 | ROAR Core | Free | Private local dictation |
 | ROAR Pro | $19 one-time | Smarter local dictation |
 | ROAR Developer | $29 one-time | Code-aware voice layer |
-| ROAR Supporter | $49 one-time | Everything in Developer, and supports development |
+
+Existing ROAR Supporter licenses continue to unlock Developer features.
 
 Prices come from `PRICING` in `commercial_config.py` — the single source of
 truth. Never restate a price anywhere without a test that checks it.

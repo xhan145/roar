@@ -1,9 +1,7 @@
-"""Checkout is Stripe-Payment-Link based: no server, no secrets, safe fallback."""
+"""Public checkout uses hosted payment links with an email fallback."""
 
 import pathlib
 import re
-
-import commercial_config as cc
 
 SITE = pathlib.Path("site/index.html")
 
@@ -14,8 +12,7 @@ def _html():
 
 def test_buttons_carry_edition_ids_not_prices():
     html = _html()
-    for edition in cc.PAID_EDITIONS:
-        assert f'data-edition="{edition}"' in html, edition
+    assert re.findall(r'data-edition="([a-z]+)"', html) == ["pro", "developer"]
     # A price must never be the thing handed to a payment processor.
     assert "data-price=" not in html
     assert "data-amount=" not in html
@@ -25,10 +22,9 @@ def test_core_is_not_purchasable_from_the_page():
     assert 'data-edition="core"' not in _html()
 
 
-def test_purchase_config_is_keyed_by_every_paid_edition():
+def test_purchase_config_is_keyed_by_the_public_paid_editions():
     block = _html().split("purchase:")[1].split("}")[0]
-    for edition in cc.PAID_EDITIONS:
-        assert f"{edition}:" in block, edition
+    assert re.findall(r"^\s*([a-z]+):", block, flags=re.MULTILINE) == ["pro", "developer"]
 
 
 def test_checkout_readiness_is_derived_from_the_links():

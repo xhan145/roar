@@ -100,7 +100,8 @@ It is designed for notes, messages, prompts, documents, coding workflows, suppor
 ROAR Core is free.
 ROAR Pro is $19 once.
 ROAR Developer is $29 once.
-ROAR Supporter is $49 once.
+
+Existing ROAR Supporter licenses continue to unlock Developer features.
 
 No subscription.
 No account required.
