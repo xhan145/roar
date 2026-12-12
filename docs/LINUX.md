@@ -64,6 +64,27 @@ automated Xvfb launch smoke. That smoke is not proof of a real microphone,
 physical global-hotkey, or cross-app text injection. Those checks remain the
 manual release gate on a physical Ubuntu 24.04/Xorg machine.
 
+## Fedora
+
+A Fedora session can start the tray. The build host is still Ubuntu 24.04.
+The AppImage carries its own GI typelibs. pystray asks for the `DBus` 1.0
+namespace before it creates a window, and a bundle that omits
+`DBus-1.0.typelib` exits with `ValueError: Namespace DBus not available`.
+That typelib comes from Ubuntu's `gir1.2-freedesktop` package on the build
+machine. Installing it on the Fedora host does not fill a bundle that left
+it out. Rebuild the AppImage from a revision that collects `DBus`,
+`AppIndicator3`, and `AyatanaAppIndicator3`.
+
+At startup ROAR tries StatusNotifier first (AppIndicator3, then
+AyatanaAppIndicator3), then the GTK status icon, then the X11 tray
+(`python-xlib` on `DISPLAY`). If every backend fails, dictation keeps
+running and the log says `tray backend: headless`. On GNOME Wayland the
+icon needs a StatusNotifier host such as the AppIndicator extension.
+Hotkeys and cross-app injection stay on the X11 preview path.
+
+Source checkout packages: `python3-gobject`, `gobject-introspection`,
+`gtk3`, and `libayatana-appindicator-gtk3`, plus `requirements-linux.txt`.
+
 No Linux release exists until a human creates a draft or prerelease and runs
 the manual upload path with its tag; normal CI produces only a verified
 workflow artifact.

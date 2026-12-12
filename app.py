@@ -8,7 +8,9 @@ import sys
 import threading
 import time
 
-import pystray
+import tray_compat
+
+pystray = tray_compat.import_pystray()
 from pystray import Menu, MenuItem as Item
 
 import access
@@ -148,6 +150,9 @@ class ROARApp:
         self.cfg_lock = threading.RLock()
         self.icon = pystray.Icon("ROAR", tray_icons.make_icon(self.LOADING),
                                  "ROAR", menu=self._build_menu())
+        tray_message = tray_compat.startup_message()
+        if tray_message:
+            self.log(tray_message)
         self.worker = threading.Thread(target=self._worker, daemon=True)
         self._shutting_down = False
         self._pointer_hook = None  # Point & Speak (Ctrl+Right-click); lazy

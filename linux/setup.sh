@@ -7,9 +7,9 @@ cd "$(dirname "$0")/.."
 
 echo "== ROAR setup (Ubuntu 24.04, X11) =="
 
-SYS_PKGS="python3-venv python3-dev python3-tk python3-gi \
-gir1.2-webkit2-4.1 gir1.2-appindicator3-0.1 libportaudio2 xclip xdotool \
-libnotify-bin"
+SYS_PKGS="python3-venv python3-dev python3-tk python3-gi gir1.2-freedesktop \
+gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-appindicator3-0.1 \
+gir1.2-ayatanaappindicator3-0.1 libportaudio2 xclip xdotool libnotify-bin"
 echo "System packages needed: $SYS_PKGS"
 if command -v apt >/dev/null; then
   sudo apt update
