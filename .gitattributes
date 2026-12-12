@@ -2,3 +2,5 @@
 linux/** text eol=lf
 *.sh text eol=lf
 linux/roar text eol=lf
+# The voice-pack manifest pins this file's LF size and SHA-256.
+licenses/Apache-2.0.txt text eol=lf

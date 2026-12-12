@@ -53,8 +53,13 @@ def main():
             target = os.path.join(stage, *relative.split("/"))
             os.makedirs(os.path.dirname(target), exist_ok=True)
             if relative == "LICENSE-KOKORO-82M.txt":
-                source_file = paths.resource_path(
-                    os.path.join("licenses", "Apache-2.0.txt"))
+                # Copy the pinned LF bytes. A Windows checkout of
+                # licenses/Apache-2.0.txt is often CRLF, which fails the
+                # manifest size check before any model file is hashed.
+                payload = model_manager.canonical_license_bytes(manifest)
+                with open(target, "wb") as handle:
+                    handle.write(payload)
+                continue
             elif args.download:
                 cached = hf_hub_download(
                     repo_id=manifest["upstream"],
