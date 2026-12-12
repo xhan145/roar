@@ -61,21 +61,21 @@ def _gitignored():
 
 
 def test_purchase_urls_and_prices_are_configured_constants():
-    for url in (cc.PURCHASE_URL_PRO, cc.PURCHASE_URL_DEVELOPER,
-                cc.PURCHASE_URL_SUPPORTER):
+    for url in (cc.PURCHASE_URL_PRO, cc.PURCHASE_URL_DEVELOPER):
         assert isinstance(url, str) and url.startswith("https://")
+    assert cc.PURCHASE_URL_SUPPORTER is None
     for price in (cc.PRO_PRICE_USD, cc.DEVELOPER_PRICE_USD,
                   cc.SUPPORTER_PRICE_USD):
         assert isinstance(price, int) and price > 0
 
 
 def test_repo_pricing_is_the_agreed_19_29_49():
-    """Pricing settled on 2026-07-28: Core free, Pro $19, Developer $29,
-    Supporter $49. See docs/commercial/REPOSITORY_COMMERCIAL_AUDIT.md
-    divergence #1 (now resolved) and docs/PRICING.md."""
+    """Public sale is Core free, Pro $19, Developer $29. Supporter $49 stays
+    only as the price of licenses already issued. See docs/PRICING.md."""
     assert (cc.PRO_PRICE_USD, cc.DEVELOPER_PRICE_USD,
             cc.SUPPORTER_PRICE_USD) == (19, 29, 49)
     assert cc.PRICING["core"]["price_usd"] == 0
+    assert "supporter" not in cc.PAID_EDITIONS
 
 
 def _signed(priv, **extra):

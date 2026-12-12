@@ -26,10 +26,10 @@ tiers monetise **new users only** until new Pro/Developer capabilities are built
 
 ## Matrix
 
-Prices are one-time: **Core free · Pro $19 · Developer $29 · Supporter $49.**
+Current pricing is **Core free · Pro $19 one-time · Developer $29 one-time.**
 No subscription, no account, no cloud transcription, no telemetry.
 
-| Feature | Core (free) | Pro | Developer | Supporter |
+| Feature | Core (free) | Pro | Developer | Existing Supporter licenses |
 |---|---|---|---|---|
 | Push-to-talk dictation | ✅ | ✅ | ✅ | ✅ |
 | Hands-free (double-tap) | ✅ | ✅ | ✅ | ✅ |

@@ -885,7 +885,6 @@
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
           <button class="btn" id="b-buy-pro">Buy ROAR Pro</button>
           <button class="btn" id="b-buy-dev">Buy ROAR Developer</button>
-          <button class="btn" id="b-buy-supporter">Support ROAR</button>
         </div>
         <div class="hint" style="margin-top:6px;">Buy once and keep the version you purchased. All v1.x updates are included. A future major version may be offered as an optional paid upgrade, but the version you purchased will continue working.</div>
       </div>
@@ -2043,10 +2042,8 @@ async function renderLicense() {
   const urls = info.purchase_urls || {}, prices = info.prices || {};
   $("b-buy-pro").textContent = "Buy ROAR Pro — $" + prices.pro + " once";
   $("b-buy-dev").textContent = "Buy ROAR Developer — $" + prices.developer + " once";
-  $("b-buy-supporter").textContent = "Support ROAR — $" + prices.supporter + " once";
   $("b-buy-pro").onclick = () => openPurchase(urls.pro);
   $("b-buy-dev").onclick = () => openPurchase(urls.developer);
-  $("b-buy-supporter").onclick = () => openPurchase(urls.supporter);
   renderTrial();
 }
 

@@ -47,16 +47,19 @@ PRICING = {
         "price_label": "$29 once",
         "purchase_url": _SITE + "#pricing",
     },
+    # Retired from sale. The price stays so an existing Supporter license still
+    # resolves to one record. There is no purchase link.
     "supporter": {
         "display_name": "ROAR Supporter",
         "price_usd": 49,
         "price_label": "$49 once",
-        "purchase_url": _SITE + "#pricing",
+        "purchase_url": None,
     },
 }
 
-# The editions a customer can actually buy. `core` is deliberately absent.
-PAID_EDITIONS = ("pro", "developer", "supporter")
+# Editions offered for sale. Core is free. Supporter remains in PRICING for
+# licenses already issued and is not a current offer.
+PAID_EDITIONS = ("pro", "developer")
 
 # Derived — kept so existing consumers (upgrade_prompts.py, the settings
 # bridge) need no change and cannot drift from PRICING.

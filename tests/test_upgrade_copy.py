@@ -29,10 +29,10 @@ def test_no_fake_urgency_or_discounts():
 
 
 def test_price_lookup_covers_every_paid_edition():
-    # The old inline lookup mapped only pro/developer, so a Supporter-gated
-    # feature would have shown no price at all.
     for edition in cc.PAID_EDITIONS:
         assert up._price_for_edition(edition) == cc.PRICING[edition]["price_usd"]
+    assert up._price_for_edition("supporter") is None
+    assert "supporter" not in up._COPY
 
 
 def test_price_lookup_returns_none_for_free_and_unknown():

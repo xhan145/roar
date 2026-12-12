@@ -5,7 +5,6 @@ ROAR is private Windows dictation you own.
 ROAR Core is free.
 ROAR Pro is $19 once.
 ROAR Developer is $29 once.
-ROAR Supporter is $49 once.
 
 No subscription.
 No account required.
@@ -23,8 +22,6 @@ No telemetry.
 - **ROAR Developer ($29 once)** — a code-aware voice layer: code mode, symbol
   dictation, app profiles, per-app language, project vocabulary, file tagging,
   developer snippet packs.
-- **ROAR Supporter ($49 once)** — everything in ROAR Developer, and it supports
-  continued independent development. There are no exclusive Supporter features.
 
 Buy once, use forever. Your purchase includes all v1.x updates. Optional paid
 major upgrades may happen later, but the version you purchased keeps working.
@@ -32,9 +29,10 @@ major upgrades may happen later, but the version you purchased keeps working.
 Core dictation, offline use, privacy controls, and history/audio deletion are
 free in every edition and always will be.
 
-Prices live in exactly one place — `PRICING` in `commercial_config.py`. This
-document, the in-app upgrade copy, and the website all follow it, and tests fail
-if any of them drift.
+The website and the in-app License screen offer Pro and Developer at the
+prices defined in `PRICING` in `commercial_config.py`. Supporter stays in that
+table with no purchase link, and the signing tool can still replace one.
+Existing ROAR Supporter licenses continue to unlock Developer features.
 
 ## Trying before buying
 

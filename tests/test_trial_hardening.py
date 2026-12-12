@@ -272,7 +272,7 @@ def test_purchase_launch_failure_is_handled_gracefully():
     assert "could not open your browser" in body
     assert "No purchase link is configured" in body
     # the purchase buttons go through the guarded helper, not raw window.open
-    for button in ("b-buy-pro", "b-buy-dev", "b-buy-supporter"):
+    for button in ("b-buy-pro", "b-buy-dev"):
         line = [l for l in html.splitlines()
                 if f'$("{button}").onclick' in l][0]
         assert "openPurchase(" in line

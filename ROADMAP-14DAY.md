@@ -12,19 +12,15 @@ small, reviewable steps.
   offline use, and basic local dictation are **never paid-only**.
 - Paid gates unlock **workflow power only**.
 
-## Pricing (finalized)
+## Current public pricing
 | Edition | Price | Positioning |
 |---|---|---|
 | ROAR Core | Free | Private local dictation |
 | ROAR Pro | **$19 one-time** | Smarter local dictation |
 | ROAR Developer | **$29 one-time** | Code-aware voice layer |
-| ROAR Supporter | **$49 one-time** | Everything in Developer, supports development |
 
-> **Code sync — DONE:** `PRICING` in `commercial_config.py` is the single source
-> of truth at 0/19/29/49, and the `*_PRICE_USD` constants derive from it. The
-> derived surfaces (`settings_ui.license_info`, `upgrade_prompts`, the website)
-> follow automatically, and tests fail if any of them drift. Gates remain OFF —
-> no behavior change beyond displayed prices.
+The website offers Pro and Developer at the prices in `PRICING` in
+`commercial_config.py`. Existing Supporter licenses retain Developer access.
 
 ## Day-by-day
 

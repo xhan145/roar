@@ -20,10 +20,12 @@ import { issueLicense } from "../lib/sign.js";
 
 export const config = { api: { bodyParser: false } };   // raw bytes required
 
+// Public offers only. A $49 capture is the retired Supporter price and is
+// ignored below; it must not mint a new license. Existing Supporter licenses
+// stay valid in the desktop app. This file is not deployed by a docs change.
 export const AMOUNT_TO_EDITION = {
   "19.00": "pro",
   "29.00": "developer",
-  "49.00": "supporter",
 };
 
 const LIVE_API = "https://api-m.paypal.com";

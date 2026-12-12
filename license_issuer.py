@@ -18,8 +18,9 @@ import re
 
 from entitlements import PRO, DEVELOPER, SUPPORTER, normalize_edition
 
-# Editions a customer can actually buy. Core is free (no license) and Supporter
-# is a patron tier with Developer's capabilities — all three are sellable.
+# Editions a signing tool may write. Core is free (no license). Supporter is
+# retired from sale; it stays here so an existing Supporter license can be
+# replaced with the same edition. New public offers are Pro and Developer.
 SELLABLE_EDITIONS = (PRO, DEVELOPER, SUPPORTER)
 
 # License-id token: uppercase base32-ish, unambiguous alphabet (no 0/O/1/I).
