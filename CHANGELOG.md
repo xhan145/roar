@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.36.0 — Precision & Flow (release candidate)
+## v0.36.0 — 2026-12-12 — Precision & Flow
 
 - Dictation checks the destination you started in before sending text. Press
   Esc to cancel a pending dictation. Repeated results are consumed once.
@@ -18,8 +18,8 @@
   identifiers. Home shows the active engine and recent dictation timing.
 - Buy and upgrade from the official [ROAR pricing page](https://getroar.tech/#pricing).
 
-Windows Stable on the website remains v0.35.2 pending publication of a verified
-release.
+The Windows installer is unsigned. The verification record lists the remaining
+installation, live editor, and hardware checks.
 
 ## v0.35.2 — 2026-08-02 — installer honesty, continued
 

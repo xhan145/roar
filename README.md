@@ -131,9 +131,9 @@ ROAR is not trying to be a giant writing suite. It is a small, sharp desktop too
 
 Current app version: `0.36.0` (`paths.APP_VERSION`).
 
-**Release status:** v0.36.0 is in preparation. The published desktop installer
-remains v0.35.2 until a new package passes release checks and is published.
-See [verified downloads](https://getroar.tech/#download).
+**Windows Stable:** v0.36.0 Precision & Flow. See
+[verified downloads](https://getroar.tech/#download) and the
+[release verification record](docs/V036_VERIFICATION.md).
 
 **Linux Preview:** Windows remains the primary supported platform. An Ubuntu
 24.04/X11 x86_64 AppImage preview build is documented in
