@@ -84,3 +84,6 @@ def test_fob_menu_actions_route_correctly(tmp_path, monkeypatch):
     assert a.cfg["fob_enabled"] is False
     assert a.overlay.calls[-1][0] is False
     assert any("Voice" in n for n in a.notices)   # tells the user where it went
+    a._on_fob_menu("retry_help")
+    assert any("Ctrl+Alt+F10" in note for note in a.notices)
+    assert a._scratched == [1]

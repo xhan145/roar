@@ -2,6 +2,8 @@
 
 **Windows Stable publication was approved on 12 December 2026** with the full installation and upgrade matrix, live editor delivery, and NVIDIA validation still open. The published installer is byte-for-byte the verified release candidate. [GitHub release](https://github.com/xhan145/roar/releases/tag/v0.36.0)
 
+Source fixes after that publication are not in `ROAR-Setup-0.36.0.exe`. They cover Linux destination identity, guarded X11 insertion, releasing a microphone that opens after its dictation was dismissed, and a recovery menu that explains Ctrl+Alt+F10. Shipping them requires a new Windows build. The install, live-editor, and NVIDIA checks below remain open.
+
 ## Tests and device evidence
 
 | Check | Result |

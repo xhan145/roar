@@ -14,6 +14,15 @@ def test_bar_heights_takes_most_recent():
     assert out == [2, 2, 2, 2]
 
 
+def test_recovery_menu_explains_retry_only_when_it_is_safe():
+    blocked = [action for _label, action in overlay.menu_actions("recovery", False)]
+    assert blocked[:2] == ["copy_recovery", "discard_recovery"]
+    assert "retry_help" not in blocked
+    retryable = [action for _label, action in overlay.menu_actions("recovery", True)]
+    assert retryable[:3] == ["copy_recovery", "discard_recovery", "retry_help"]
+    assert "cancel" in [action for _label, action in overlay.menu_actions("recording")]
+
+
 def test_tail_text():
     assert overlay.tail_text("short") == "short"
     long = "word " * 30

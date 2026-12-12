@@ -265,6 +265,59 @@ def test_windows_rechecks_focus_between_batches(monkeypatch):
     assert outcome is Delivery.UNCERTAIN and len(sends) == 1
 
 
+def test_open_after_session_cleared_stops_microphone(harness):
+    tray = harness[0]
+    stopped = []
+
+    class Microphone:
+        def start(self):
+            tray._end_session(tray._session)
+
+        def stop(self, *, discard):
+            stopped.append(discard)
+            return _loud_audio()
+
+    tray.recorder = Microphone()
+    tray._start_recording("toggle")
+    assert stopped == [True]
+    assert tray._session is None and tray.state == tray.IDLE
+
+
+def test_full_queue_returns_tray_to_idle(harness):
+    tray = harness[0]
+    tray.jobs.put((object(), _loud_audio()))
+
+    class Microphone:
+        def start(self):
+            pass
+
+        def stop(self, *, discard):
+            return _loud_audio()
+
+    tray.recorder = Microphone()
+    tray._start_recording("toggle")
+    tray._finish_recording()
+    assert tray.state == tray.IDLE and tray._session is None
+    assert tray.jobs.qsize() == 1
+
+
+def test_recovery_hint_matches_retry_safety(harness, monkeypatch):
+    tray, focus, _, _, _ = harness
+    shown = []
+    tray.cfg["fob_enabled"] = True
+    tray.overlay = SimpleNamespace(
+        show_status=lambda *args, **kwargs: shown.append(kwargs),
+        hide=lambda: None)
+    monkeypatch.setattr(injector, "inject_guarded", lambda *args: Delivery.UNCERTAIN)
+    tray._handle_transcription(_loud_audio(), queued(tray))
+    assert shown[-1]["retryable"] is False
+
+    shown.clear()
+    focus[0] = None
+    tray._handle_transcription(_loud_audio(), queued(tray))
+    assert shown[-1]["retryable"] is True
+
+
 def test_transcriber_failure_does_not_strand_worker(harness, monkeypatch):
     tray, _, deliveries, _, _ = harness
     session = queued(tray)
