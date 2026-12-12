@@ -29,16 +29,16 @@ def test_no_customer_facing_developer_pack():
         assert "Developer Pack" not in text, path
 
 
-def test_pricing_doc_states_all_four_canonical_prices():
+def test_pricing_doc_states_current_offers_and_supporter_compatibility():
     text = pathlib.Path("docs/PRICING.md").read_text(encoding="utf-8")
-    assert "Free" in text
-    for edition in cc.PAID_EDITIONS:
-        assert f"${cc.PRICING[edition]['price_usd']}" in text, edition
+    assert "ROAR Core is free." in text
+    assert "Existing ROAR Supporter licenses continue to unlock Developer features." in text
+    assert f"${cc.PRICING['supporter']['price_usd']}" not in text
 
 
 def test_pricing_doc_pairs_each_price_with_its_own_edition():
     text = pathlib.Path("docs/PRICING.md").read_text(encoding="utf-8")
-    for edition in cc.PAID_EDITIONS:
+    for edition in ("pro", "developer"):
         name = cc.PRICING[edition]["display_name"]
         price = cc.PRICING[edition]["price_usd"]
         assert f"{name} is ${price} once." in text, edition
