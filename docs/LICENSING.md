@@ -23,7 +23,8 @@ already pinned by tests and can't drift.
   formatting, snippet packs/extended variables, vocabulary suggestions, history
   filters, advanced cleanup, settings import/export) and Developer (code mode,
   symbol dictation, app profiles, per-app language/mode, project vocabulary,
-  file tagging, developer snippet packs). Supporter includes everything.
+  file tagging, developer snippet packs). Existing Supporter licenses include
+  everything in Developer. Supporter is no longer offered for sale.
 
 ## Offline validation (implemented)
 

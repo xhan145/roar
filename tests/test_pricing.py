@@ -29,10 +29,12 @@ def test_legacy_constants_derive_from_pricing():
     assert cc.SUPPORTER_PRICE_USD == cc.PRICING["supporter"]["price_usd"]
 
 
-def test_paid_editions_excludes_core():
-    assert cc.PAID_EDITIONS == ("pro", "developer", "supporter")
+def test_paid_editions_are_the_current_public_offers():
+    assert cc.PAID_EDITIONS == ("pro", "developer")
     assert "core" not in cc.PAID_EDITIONS
+    assert "supporter" not in cc.PAID_EDITIONS
     assert cc.PRICING["core"]["purchase_url"] is None
+    assert cc.PRICING["supporter"]["purchase_url"] is None
 
 
 def test_purchase_urls_derive_from_pricing():

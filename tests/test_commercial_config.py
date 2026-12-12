@@ -20,8 +20,9 @@ def test_defaults():
 
 
 def test_purchase_urls_are_https():
-    for url in (cc.PURCHASE_URL_PRO, cc.PURCHASE_URL_DEVELOPER, cc.PURCHASE_URL_SUPPORTER):
+    for url in (cc.PURCHASE_URL_PRO, cc.PURCHASE_URL_DEVELOPER):
         assert url.startswith("https://")
+    assert cc.PURCHASE_URL_SUPPORTER is None
 
 
 def test_purchase_urls_use_official_roar_website():

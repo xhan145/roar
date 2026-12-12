@@ -216,7 +216,8 @@ test("non-POST is rejected", async () => {
   assert.equal(res.statusCode, 405);
 });
 
-test("amount map covers exactly the three editions", () => {
+test("amount map covers the current public editions only", () => {
   assert.deepEqual(Object.values(AMOUNT_TO_EDITION).sort(),
-                   ["developer", "pro", "supporter"]);
+                   ["developer", "pro"]);
+  assert.equal(AMOUNT_TO_EDITION["49.00"], undefined);
 });

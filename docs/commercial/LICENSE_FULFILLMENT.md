@@ -35,8 +35,9 @@ python scripts/issue_license.py \
     --out ada_roar_license.json
 ```
 
-- `--edition` is one of `pro`, `developer`, `supporter` (Core is free — never
-  needs a license).
+- `--edition` is `pro` or `developer` for a new sale. `supporter` is only for
+  replacing a license that was already issued. Core is free and never needs a
+  license.
 - `--name` shows in the customer's License screen.
 - `--email` is **hashed** (SHA-256) into the license for support lookups; the
   raw address is never written to the file.

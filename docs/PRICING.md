@@ -23,17 +23,16 @@ No telemetry.
   dictation, app profiles, per-app language, project vocabulary, file tagging,
   developer snippet packs.
 
-Existing ROAR Supporter licenses continue to unlock Developer features.
-
 Buy once, use forever. Your purchase includes all v1.x updates. Optional paid
 major upgrades may happen later, but the version you purchased keeps working.
 
 Core dictation, offline use, privacy controls, and history/audio deletion are
 free in every edition and always will be.
 
-The website offers Pro and Developer at the prices defined in `PRICING` in
-`commercial_config.py`. The license system also recognizes the retired
-Supporter edition.
+The website and the in-app License screen offer Pro and Developer at the
+prices defined in `PRICING` in `commercial_config.py`. Supporter stays in that
+table with no purchase link, and the signing tool can still replace one.
+Existing ROAR Supporter licenses continue to unlock Developer features.
 
 ## Trying before buying
 

@@ -11,9 +11,11 @@ BRIDGE = (ROOT / "settings_ui.py").read_text(encoding="utf-8")
 
 def test_license_section_has_activation_controls():
     for el in ("b-license-paste", "b-license-file", "b-license-remove",
-               "b-buy-pro", "b-buy-dev", "b-buy-supporter",
+               "b-buy-pro", "b-buy-dev",
                "a-license-status", "a-license-message", "a-license-meta"):
         assert f'id="{el}"' in HTML, el
+    assert 'id="b-buy-supporter"' not in HTML
+    assert "Support ROAR" not in HTML
 
 
 def test_bridge_exposes_license_actions():

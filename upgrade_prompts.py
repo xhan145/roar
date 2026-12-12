@@ -27,18 +27,13 @@ _COPY = {
                 "No subscription.",
         "url": cc.PURCHASE_URL_DEVELOPER,
     },
-    "supporter": {
-        "title": "Support ROAR",
-        "body": f"${cc.PRICING['supporter']['price_usd']} once. Everything in "
-                "ROAR Developer, and it supports continued independent "
-                "development. No subscription.",
-        "url": cc.PURCHASE_URL_SUPPORTER,
-    },
 }
 
 
 def _price_for_edition(edition):
-    """Canonical price for an edition id, or None when it isn't purchasable."""
+    """Canonical price for an edition currently offered for sale, or None."""
+    if edition not in cc.PAID_EDITIONS:
+        return None
     entry = cc.PRICING.get(edition)
     if not entry or entry["price_usd"] == 0:
         return None
@@ -46,7 +41,7 @@ def _price_for_edition(edition):
 
 
 def copy_for(edition):
-    """Copy dict for an upgrade target ('pro'/'developer'/'supporter'), or None."""
+    """Copy dict for a current upgrade target ('pro' or 'developer'), or None."""
     return _COPY.get(str(edition).strip().lower())
 
 

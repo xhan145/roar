@@ -6,7 +6,9 @@ import { canonicalBytes } from "./canonical.js";
 
 // Same unambiguous alphabet as license_issuer._TOKEN_ALPHABET.
 const TOKEN_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-export const SELLABLE_EDITIONS = ["pro", "developer", "supporter"];
+// New automated licenses. Supporter is retired from sale; the desktop app
+// still accepts a Supporter license that was already issued.
+export const SELLABLE_EDITIONS = ["pro", "developer"];
 
 export function tokenFromBytes(raw, length = 8) {
   let out = "";

@@ -59,9 +59,12 @@ def test_unknown_edition_resolves_to_core_not_more():
 
 
 def test_pricing_and_entitlements_share_the_same_edition_ids():
-    """Two modules, one vocabulary — a rename in either must break this."""
+    """Two modules, one vocabulary — a rename in either must break this.
+    Supporter stays a recognized edition and is no longer offered for sale."""
     assert tuple(cc.PRICING) == ent.EDITIONS
-    assert cc.PAID_EDITIONS == tuple(e for e in ent.EDITIONS if e != ent.CORE)
+    assert cc.PAID_EDITIONS == ("pro", "developer")
+    assert ent.SUPPORTER in cc.PRICING
+    assert ent.SUPPORTER not in cc.PAID_EDITIONS
 
 
 def test_free_edition_is_exactly_the_free_price():
