@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repository": "xhan145/roar",
-  "generated_at": "2026-12-12T07:47:08Z",
+  "generated_at": "2026-12-12T13:34:33Z",
   "platforms": {
     "windows": {
       "available": true,
@@ -13,8 +13,8 @@
       "package_type": "exe",
       "asset_name": "ROAR-Setup-0.36.0.exe",
       "asset_url": "https://github.com/xhan145/roar/releases/download/v0.36.0/ROAR-Setup-0.36.0.exe",
-      "asset_size_bytes": 562170938,
-      "sha256": "681c7526347121919d90dd68d12b3bc145e360804543574b747baa1ce8da08da",
+      "asset_size_bytes": 561983560,
+      "sha256": "35e2dc58b939e75d502acb5deb3d2a5dbe92cfde65a560fb6e693c624c914d4d",
       "release_notes_url": "https://github.com/xhan145/roar/releases/tag/v0.36.0"
     },
     "linux": {

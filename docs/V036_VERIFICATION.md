@@ -1,8 +1,8 @@
 # ROAR v0.36.0 verification
 
-**Windows Stable publication was approved on 12 December 2026** with the full installation and upgrade matrix, live editor delivery, and NVIDIA validation still open. The published installer is byte-for-byte the verified release candidate. [GitHub release](https://github.com/xhan145/roar/releases/tag/v0.36.0)
+**Windows Stable publication was approved on 12 December 2026** with the full installation and upgrade matrix, live editor delivery, and NVIDIA validation still open. The v0.36.0 release asset was replaced later the same day with a rebuild from `main` at `6fe2c401da5c3bcbbe29c09ed3247b7fef3af2d2`. [GitHub release](https://github.com/xhan145/roar/releases/tag/v0.36.0)
 
-Source fixes after that publication are not in `ROAR-Setup-0.36.0.exe`. They cover Linux destination identity, guarded X11 insertion, releasing a microphone that opens after its dictation was dismissed, and a recovery menu that explains Ctrl+Alt+F10. Shipping them requires a new Windows build. The install, live-editor, and NVIDIA checks below remain open.
+That rebuild includes the Linux delivery and recovery fixes and the Supporter-tier removal. Its setup archive test passed. Install, upgrade, live-editor, and NVIDIA checks were not repeated for the replacement. The evidence table below records the earlier candidate.
 
 ## Tests and device evidence
 
@@ -59,14 +59,9 @@ Reproduce with `python scripts/benchmark_precision_flow.py --models-dir "<local 
 
 ## Windows package
 
-- `dist/ROAR-Setup-0.36.0.exe`, 562,170,938 bytes, Authenticode status `NotSigned`.
-- SHA-256 `681c7526347121919d90dd68d12b3bc145e360804543574b747baa1ce8da08da`. The adjacent `.exe.sha256` file contains the same digest.
-- PE FileVersion `0.36.0.0` and ProductVersion `0.36.0` on both the application and setup. The MSI database reports ProductVersion `0.36.0`.
-- PyInstaller, WiX MSI and 7-Zip setup passed. The SFX integrity test and extraction matched the separate MSI and CAB hashes. `msiexec /a` returned 0, and seven files in the administrative image matched the PyInstaller application, runtime, model and UI hashes. This exercises the installer payload independently of product registration.
-- The frozen payload contains the offline English `small.en` seed, Python 3.12, CTranslate2, ONNX Runtime, PortAudio, WebView assets, Settings and fob assets. The model binary matches the staged seed. A source decoder loaded that exact packaged seed into an empty cache with networking disabled and decoded the synthetic fixture. Package inventory found no private key, developer or purchased license, trial file, history or user config. The license-notice directory contains only the Apache license text.
-- This candidate uses the existing environment without separate NVIDIA redistributable wheels. CUDA remains an optional runtime path. Multilingual and optional Vulkan and Read Aloud packs use the relevant cached or explicitly provisioned assets. The separate host Vulkan smoke used its previously installed local assets.
+The published replacement is `ROAR-Setup-0.36.0.exe`, 561,983,560 bytes, SHA-256 `35e2dc58b939e75d502acb5deb3d2a5dbe92cfde65a560fb6e693c624c914d4d`. The release `.exe.sha256` sidecar contains the same digest. It was built with `python -m PyInstaller roar.spec --noconfirm`, `bash scripts/build_msi.sh`, and `bash scripts/build_setup.sh`. `7za t` passed. The setup and application version resources report `0.36.0`. The bundled seed is the existing `small.en` cache, and the venv has no NVIDIA redistributable wheels. `7za x`, `msiexec /a`, and Authenticode were not re-run for this replacement.
 
-The build ran `python -m PyInstaller roar.spec --noconfirm`, followed by `bash scripts/build_msi.sh` and `bash scripts/build_setup.sh`, with approximately 26.4 GB free at launch. Package verification used `7za t`, `7za x`, `msiexec /a`, Windows Installer's ProductVersion property and SHA-256 file comparisons.
+The earlier candidate was 562,170,938 bytes, SHA-256 `681c7526347121919d90dd68d12b3bc145e360804543574b747baa1ce8da08da`, Authenticode status `NotSigned`. For that candidate, PE FileVersion `0.36.0.0` and ProductVersion `0.36.0` were on both the application and setup, and the MSI database reported ProductVersion `0.36.0`. Its SFX extraction matched the separate MSI and CAB hashes. `msiexec /a` returned 0, and seven files in the administrative image matched the PyInstaller application, runtime, model and UI hashes. The frozen payload contained the offline English `small.en` seed, Python 3.12, CTranslate2, ONNX Runtime, PortAudio, WebView assets, Settings and fob assets. Package inventory found no private key, developer or purchased license, trial file, history or user config. The license-notice directory contained only the Apache license text. That build had about 26.4 GB free at launch.
 
 ## Remaining manual checks
 
