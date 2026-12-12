@@ -73,6 +73,12 @@ def test_linux_spec_executes_with_linux_only_collection(monkeypatch):
         "gi",
         "pynput.keyboard._xorg",
         "pynput.mouse._xorg",
+        "gi.repository.DBus",
+        "gi.repository.Gio",
+        "gi.repository.Gtk",
+        "gi.repository.AppIndicator3",
+        "gi.repository.AyatanaAppIndicator3",
+        "Xlib.display",
     } <= set(analysis.hiddenimports)
     assert namespace["exe"].name == "ROAR-linux"
     assert namespace["coll"].name == "ROAR-linux"

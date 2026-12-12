@@ -6,8 +6,10 @@ numpy
 pynput
 pyperclip
 pywebview>=5
-pystray
+pystray==0.19.5
 pillow
+# X11 tray fallback when StatusNotifier/GTK GI typelibs are missing.
+python-xlib
 # CUDA 12 runtime for CTranslate2 GPU (NVIDIA driver must be installed on host)
 nvidia-cublas-cu12
 nvidia-cudnn-cu12
