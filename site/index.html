@@ -47,14 +47,14 @@ html[data-theme=dark]{--paper:#19171e;--ink:#f0edf4;--muted:#bbb5c5;--line:#3b35
 
 
 /* December website refresh: explicit trial and platform-specific release status. */
-.trial-panel,.mobile-release{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:28px;align-items:center;background:var(--soft);border:1px solid var(--line);border-radius:var(--radius);padding:28px;margin-bottom:24px}
-.trial-panel h3,.mobile-release h3{margin:10px 0;font-size:clamp(22px,3vw,32px);letter-spacing:-.045em}
-.trial-panel p:not(.label),.mobile-release p:not(.label){color:var(--muted);font-size:14px;line-height:1.65}
-.trial-action{display:grid;gap:10px;align-content:center}.trial-action .btn,.mobile-release .btn{white-space:normal;text-align:center}
+.trial-panel,.secondary-release{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:28px;align-items:center;background:var(--soft);border:1px solid var(--line);border-radius:var(--radius);padding:28px;margin-bottom:24px}
+.trial-panel h3,.secondary-release h3{margin:10px 0;font-size:clamp(22px,3vw,32px);letter-spacing:-.045em}
+.trial-panel p:not(.label),.secondary-release p:not(.label){color:var(--muted);font-size:14px;line-height:1.65}
+.trial-action{display:grid;gap:10px;align-content:center}.trial-action .btn,.secondary-release .btn{white-space:normal;text-align:center}
 .trial-action p{font-size:12px!important}
 .pricecard .price{margin:18px 0 10px}.pricecard .who{min-height:64px}.pricecard .tag{min-height:30px;line-height:1.5}
-.mobile-release{background:var(--white);margin:16px 0 0;border-radius:19px}.mobile-release p+p{margin-top:9px}.mobile-release details{margin-top:10px;padding:9px 0;font-size:12px}.mobile-release code{display:block;overflow-wrap:anywhere;color:var(--ink);margin:8px 0;font-size:12px}.mobile-release summary{cursor:pointer}.mobile-release .btn{width:100%}
-@media(max-width:780px){.trial-panel,.mobile-release{grid-template-columns:minmax(0,1fr);gap:16px;padding:20px}.pricecard .who{min-height:0}.pricecard .tag{min-height:0}}
+.secondary-release{background:var(--white);margin:16px 0 0;border-radius:19px}.secondary-release p+p{margin-top:9px}.secondary-release details{margin-top:10px;padding:9px 0;font-size:12px}.secondary-release code{display:block;overflow-wrap:anywhere;color:var(--ink);margin:8px 0;font-size:12px}.secondary-release summary{cursor:pointer}.secondary-release .btn{width:100%}
+@media(max-width:780px){.trial-panel,.secondary-release{grid-template-columns:minmax(0,1fr);gap:16px;padding:20px}.pricecard .who{min-height:0}.pricecard .tag{min-height:0}}
 
 </style>
 </head>
@@ -142,7 +142,20 @@ html[data-theme=dark]{--paper:#19171e;--ink:#f0edf4;--muted:#bbb5c5;--line:#3b35
           <div class="download-links"><a data-release="release-notes" href="https://github.com/xhan145/roar/releases">Release notes</a><a data-release="limitations" href="linux/">Linux limitations</a></div>
           <p class="install-note" data-release="install">Read the Linux Preview instructions before installing.</p>
         </article>
-      </div><article class="mobile-release" aria-labelledby="android-heading"><div><p class="label">Android &middot; Recovery preview</p><h3 id="android-heading">ROAR for Android</h3><p>v0.8.5 Recovery &middot; <time datetime="2026-12-09">9 December 2026</time> &middot; Android 8.0+ &middot; 79.58 MiB APK</p><p>Offline English dictation, floating microphone and guarded text insertion. Build, unit-test, lint and signing checks are reported as passed; physical-device microphone and insertion tests are still pending. This sideloaded test build is separate from the desktop editions.</p></div><div><a class="btn secondary" href="https://github.com/xhan145/roar/releases/tag/android-v0.8.5-recovery">Android release &amp; APK</a><details><summary>APK SHA-256</summary><code>4958a2155c2aa7959e09f82164fc624b401ccfe5e5b5e94e5659e64fd0a49252</code></details></div></article><p class="download-notice">Desktop channels use verified release metadata. If a channel is unavailable, check the <a href="https://github.com/xhan145/roar/releases">repository Releases page</a>.</p><noscript><p class="download-notice">JavaScript is disabled. Find verified ROAR packages on the <a href="https://github.com/xhan145/roar/releases">repository Releases page</a>.</p></noscript></div></section>
+      </div>
+      <article class="secondary-release" id="windows-prerelease" aria-labelledby="windows-prerelease-heading">
+        <div>
+          <p class="label">Windows &middot; Prerelease</p>
+          <h3 id="windows-prerelease-heading">ROAR v0.36.0-rc.1</h3>
+          <p>Precision &amp; Flow &middot; <time datetime="2026-12-11">11 December 2026</time> &middot; x64 &middot; 536.13 MiB installer</p>
+          <p>Test Session Guard, dictation recovery, and the updated microphone fob. The installer is unsigned. Windows Stable is v0.35.2.</p>
+        </div>
+        <div>
+          <a class="btn secondary" href="https://github.com/xhan145/roar/releases/tag/v0.36.0-rc.1">Windows prerelease &amp; installer</a>
+          <details><summary>Installer SHA-256</summary><code>681c7526347121919d90dd68d12b3bc145e360804543574b747baa1ce8da08da</code></details>
+        </div>
+      </article>
+      <article class="secondary-release" aria-labelledby="android-heading"><div><p class="label">Android &middot; Recovery preview</p><h3 id="android-heading">ROAR for Android</h3><p>v0.8.5 Recovery &middot; <time datetime="2026-12-09">9 December 2026</time> &middot; Android 8.0+ &middot; 79.58 MiB APK</p><p>Offline English dictation, floating microphone and guarded text insertion. Build, unit-test, lint and signing checks are reported as passed; physical-device microphone and insertion tests are still pending. This sideloaded test build is separate from the desktop editions.</p></div><div><a class="btn secondary" href="https://github.com/xhan145/roar/releases/tag/android-v0.8.5-recovery">Android release &amp; APK</a><details><summary>APK SHA-256</summary><code>4958a2155c2aa7959e09f82164fc624b401ccfe5e5b5e94e5659e64fd0a49252</code></details></div></article><p class="download-notice">Desktop channels use verified release metadata. If a channel is unavailable, check the <a href="https://github.com/xhan145/roar/releases">repository Releases page</a>.</p><noscript><p class="download-notice">JavaScript is disabled. Find verified ROAR packages on the <a href="https://github.com/xhan145/roar/releases">repository Releases page</a>.</p></noscript></div></section>
 <section class="section" id="faq"><div class="wrap faqgrid"><div><p class="label">Good to know</p><h2>A few answers.</h2><p class="sub">Get to know ROAR before you install.</p></div><div><details><summary>Does ROAR work offline?</summary><p>Yes, dictation operates locally after required speech models have been downloaded. Optional external actions can use the network when configured by you.</p></details><details><summary>Do I need an account?</summary><p>No account is required for normal desktop use. Licenses are verified locally on your device.</p></details><details><summary>Can I capture a meeting?</summary><p>Pro includes system-audio meeting capture on supported desktop configurations. Obtain necessary consent before recording.</p></details><details><summary>Is Echo available today?</summary><p>No. Echo is a proposed local-first AI companion. The examples on this page demonstrate the design concept only.</p></details><details><summary>Is there a subscription?</summary><p>No. Paid editions are one-time purchases with all v1.x updates included. Optional paid major upgrades may happen later.</p></details><details>
         <summary>How do I activate a licence?</summary>
         <p>Your licence arrives as a small file. Open ROAR's Settings, go to License, choose the file, and you're done — it's verified on your own device, with no account and no internet connection. Licences are currently issued by hand after each purchase, so allow a little time; ROAR keeps working in the meantime.</p>
