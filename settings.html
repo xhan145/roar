@@ -960,7 +960,7 @@ async function renderHome() {
   try { h = await api().get_home_state(); } catch (e) { return; }
   if (!h) return;
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
-  const map = STATE_LABELS[h.dictation_state] || ["Ready", ""];
+  const map = h.is_running ? (STATE_LABELS[h.dictation_state] || ["Ready", ""]) : ["Tray offline", ""];
   set("home-state-label", map[0]);
   const dot = $("home-dot"); if (dot) dot.className = "home-dot " + map[1];
   const mic = $("home-mic"); if (mic) mic.className = "home-mic " + map[1];
@@ -973,7 +973,7 @@ async function renderHome() {
   set("home-hk", (h.hotkeys && h.hotkeys.push_to_talk) || (state && state.config && state.config.hotkey_ptt) || "—");
   set("home-dur", fmtDur(h.session_duration_seconds));
   set("home-words", h.session_word_count || 0);
-  set("home-latency", h.last_latency_seconds != null ? h.last_latency_seconds + "s" : "—");
+  set("home-latency", h.recent_dictation_ms != null ? (h.recent_dictation_ms / 1000) + "s median" : "—");
   const last = $("home-last");
   if (last) last.textContent = h.last_transcription_preview || "Nothing yet — press your hotkey to dictate.";
   const meta = [];
@@ -984,7 +984,8 @@ async function renderHome() {
   set("home-profile", h.active_profile || "—");
   set("home-profile-desc", h.active_profile_description || "");
   set("home-mic-name", homeMicName());
-  set("home-model", h.current_model || "—");
+  set("home-model", [h.current_model, h.current_engine, h.current_device]
+    .filter(x => x && x !== "Not available").join(" · ") || "—");
   set("home-inject", h.injection_method || "—");
   set("home-paste", h.paste_fallback_enabled ? "On" : "Off");
   set("home-autostart", h.autostart_enabled ? "On" : "Off");

@@ -3,6 +3,8 @@ import threading
 
 import app as app_mod
 import config
+from session_guard import RecoverySlot
+from performance import Timings
 
 
 class TTSStub:
@@ -36,13 +38,16 @@ def minimal_app(monkeypatch):
     app.state = app.IDLE
     app.state_lock = threading.RLock()
     app.session_mode = None
-    app._target_hwnd = None
     app.tts_service = TTSStub()
     app.recorder = RecorderStub()
     app.recorder.app = app
     app.overlay = None
     app.jobs = queue.Queue()
-    app._session_gen = 0
+    app._session = None
+    app._recovery = RecoverySlot()
+    app._timings = Timings()
+    app._shutting_down = False
+    app._launch_capture = lambda callback, *args: callback(*args)
     app.icon = type("Icon", (), {"update_menu": lambda self: None})()
     monkeypatch.setattr(app_mod.recorder_mod, "play_tone", lambda *args: None)
     monkeypatch.setattr(app_mod.status_mod, "write_status", lambda **kwargs: True)

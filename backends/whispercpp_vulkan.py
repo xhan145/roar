@@ -10,12 +10,12 @@ If the server can't start (no Vulkan GPU, download failed, port issues), `load()
 raises and the caller falls back to the CTranslate2 CPU path.
 """
 import json
+import http.client
+from io import BytesIO
 import os
 import socket
 import subprocess
-import tempfile
 import time
-import urllib.request
 import wave
 
 import numpy as np
@@ -68,6 +68,7 @@ class WhisperCppVulkanBackend:
         self.log = log
         self.progress = progress
         self.accel_cfg = accel or {}
+        self.allow_download = True
         self.device = None
         self.active_model = None
         self.compute_type = "ggml"
@@ -87,9 +88,15 @@ class WhisperCppVulkanBackend:
 
     def load(self, model_name=None) -> None:
         bin_dir = paths.vulkan_dir()
-        server = assets.ensure_binary(bin_dir, self.log, self.progress)
         name = self._model_name()
-        model = assets.ensure_model(self.models_dir, name, self.log, self.progress)
+        if self.allow_download:
+            server = assets.ensure_binary(bin_dir, self.log, self.progress)
+            model = assets.ensure_model(self.models_dir, name, self.log, self.progress)
+        else:
+            server = assets.server_path(bin_dir)
+            model = assets.model_path(self.models_dir, name)
+            if not assets.bin_present(bin_dir) or not assets.model_present(self.models_dir, name):
+                raise RuntimeError("Vulkan assets are not installed")
         port = _free_port()
         flags = _CREATE_NO_WINDOW if os.name == "nt" else 0
         self.log(f"starting Vulkan whisper-server ({name}) on 127.0.0.1:{port}...")
@@ -110,8 +117,8 @@ class WhisperCppVulkanBackend:
         self.active_model = name
 
     def _wait_ready(self, timeout=90) -> bool:
-        end = time.time() + timeout
-        while time.time() < end:
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
             if self._proc.poll() is not None:
                 return False  # process died during load
             try:
@@ -123,28 +130,23 @@ class WhisperCppVulkanBackend:
 
     def transcribe(self, audio) -> str:
         if isinstance(audio, (str, os.PathLike)):
-            wav_path, temp = str(audio), False
+            with open(audio, "rb") as fh:
+                wav = fh.read(16_000_001)
         else:
-            fd, wav_path = tempfile.mkstemp(suffix=".wav")
-            os.close(fd)
-            write_wav_16k(audio, wav_path)
-            temp = True
-        try:
-            t0 = time.perf_counter()
-            text = self._post(wav_path)
-            self.last_infer_ms = (time.perf_counter() - t0) * 1000.0
-            return text
-        finally:
-            if temp and os.path.exists(wav_path):
-                try:
-                    os.remove(wav_path)
-                except OSError:
-                    pass
+            with BytesIO() as buffer:
+                write_wav_16k(audio, buffer)
+                wav = buffer.getvalue()
+        if len(wav) > 16_000_000:
+            raise ValueError("audio exceeds the Vulkan input limit")
+        t0 = time.perf_counter()
+        text = self._post(wav)
+        self.last_infer_ms = (time.perf_counter() - t0) * 1000.0
+        return text
 
-    def _post(self, wav_path) -> str:
+    def _post(self, wav) -> str:
+        if self._proc is None or self._proc.poll() is not None:
+            raise RuntimeError("local Vulkan process exited")
         boundary = "----roar" + str(int(time.perf_counter() * 1e6))
-        with open(wav_path, "rb") as f:
-            wav = f.read()
         pre = []
         for name, value in (("temperature", "0"), ("response_format", "json")):
             pre.append(
@@ -155,11 +157,19 @@ class WhisperCppVulkanBackend:
             f'name="file"; filename="a.wav"\r\n'
             f"Content-Type: audio/wav\r\n\r\n".encode())
         body = b"".join(pre) + wav + f"\r\n--{boundary}--\r\n".encode()
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{self._port}/inference", data=body, method="POST",
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
-        with urllib.request.urlopen(req, timeout=120) as r:
-            data = json.loads(r.read().decode("utf-8", "ignore"))
+        conn = http.client.HTTPConnection("127.0.0.1", self._port, timeout=120)
+        try:
+            conn.request("POST", "/inference", body=body, headers={
+                "Content-Type": f"multipart/form-data; boundary={boundary}"})
+            response = conn.getresponse()
+            if response.status != 200:
+                raise RuntimeError("local Vulkan inference failed")
+            raw = response.read(1_000_001)
+            if len(raw) > 1_000_000:
+                raise ValueError("Vulkan response exceeds the size limit")
+            data = json.loads(raw)
+        finally:
+            conn.close()
         return parse_response(data)
 
     def description(self) -> str:

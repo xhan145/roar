@@ -33,7 +33,7 @@ hiddenimports += ["uiautomation", "comtypes"]
 datas += [("settings.html", "."), ("transcript.html", "."), ("fob.png", ".")]
 datas += [("tts/worker.py", "tts"),
           ("tts/assets/kokoro-model-manifest.json", "tts/assets"),
-          ("licenses", "licenses"),
+          ("licenses/Apache-2.0.txt", "licenses"),
           ("THIRD_PARTY_NOTICES.md", ".")]
 
 import os as _os2

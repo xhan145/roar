@@ -1,5 +1,6 @@
 """faster-whisper wrapper: device autodetect, model management, CPU fallback."""
 import importlib.util
+from functools import lru_cache
 import os
 import pathlib
 import sys
@@ -42,6 +43,7 @@ def seed_dir(model_name):
     return p if os.path.isdir(p) else None
 
 
+@lru_cache(maxsize=1)
 def _add_nvidia_dll_dirs():
     """Make pip-installed cuBLAS/cuDNN DLLs (requirements-gpu.txt) loadable.
 
@@ -60,20 +62,23 @@ def _add_nvidia_dll_dirs():
         # PyInstaller onedir: collected nvidia packages live under _internal/
         bundle = pathlib.Path(sys.executable).parent / "_internal" / "nvidia"
         bin_dirs.extend(bundle.glob("*/bin"))
-    for bin_dir in bin_dirs:
+    handles = []
+    for bin_dir in dict.fromkeys(bin_dirs):
         if bin_dir.is_dir():
-            os.add_dll_directory(str(bin_dir))
+            handles.append(os.add_dll_directory(str(bin_dir)))
             os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+    return handles
 
 
 class Transcriber:
     def __init__(self, model_name="auto", models_dir="models", language="en",
-                 log=print, force_device=None, accel=None):
+                 log=print, force_device=None, accel=None, allow_download=True):
         self.requested = model_name
         self.models_dir = models_dir
         self.language = language
         self.log = log
         self.force_device = force_device
+        self.allow_download = allow_download
         # the app's config dict (shared by reference) — device/compute/preset
         # are read from it at load() time; None -> Balanced auto defaults.
         self.accel_cfg = accel or {}
@@ -126,7 +131,8 @@ class Transcriber:
             seed = seed_dir(model)
             if seed:
                 sources.append((seed, {}))
-            sources.append((model, {"download_root": self.models_dir}))
+            if self.allow_download:
+                sources.append((model, {"download_root": self.models_dir}))
             for src, extra in sources:
                 try:
                     if dev == "cuda":
@@ -175,8 +181,10 @@ class Transcriber:
         except Exception as e:
             if self.device == "cuda":
                 # CUDA can fail only at inference time (e.g. missing cudnn ops).
-                self.log(f"cuda inference failed ({e}); retrying on cpu")
+                self.log(f"CUDA inference failed ({type(e).__name__}); retrying on CPU")
                 self.force_device = "cpu"
+                self.allow_download = False
+                self._model = None  # release failing GPU model before loading CPU
                 self.load()
                 return self._run(audio)
             raise

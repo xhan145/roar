@@ -26,6 +26,28 @@ CODE_SYMBOLS = {
     "underscore": "_",
 }
 
+# These spans already carry intentional spelling/punctuation. Protect them
+# before applying spoken-word replacements such as "period" and "new line".
+_LITERAL = re.compile(
+    r'`[^`\n]+`|"[^"\n]+"|“[^”\n]+”|'
+    r'(?:https?://|www\.)[^\s<>"“”]+|'
+    r'(?<!\w)(?:[A-Za-z]:\\|\\\\|(?:\.{1,2})?/)[^\s<>"“”]+|'
+    r'\b\w+(?:_\w+|\.[A-Za-z]\w+)+\b|\b[a-z]+[A-Z]\w*\b')
+
+
+def _protect_literals(text):
+    prefix = "ROARPROTECTED"
+    while prefix in text:
+        prefix += "X"
+    spans = {}
+
+    def hide(match):
+        key = f"{prefix}{len(spans)}END"
+        spans[key] = match.group()
+        return key
+
+    return _LITERAL.sub(hide, text), spans
+
 
 def apply_replacements(text: str, replacements: dict) -> str:
     """Replace spoken phrases (case-insensitive, word-bounded), absorbing
@@ -55,6 +77,7 @@ def process(text: str, replacements: dict, snippets=None,
     if not text:
         return ""
     mode = mode if mode in {"raw", "clean", "code"} else "clean"
+    text, literals = _protect_literals(text)
     if cleanup and mode == "clean":
         text = cleanup_mod.clean(text, discourse=discourse_fillers)
         if not text:
@@ -69,6 +92,8 @@ def process(text: str, replacements: dict, snippets=None,
                 if ch.islower():
                     text = text[:i] + ch.upper() + text[i + 1:]
                 break
+    for key, literal in literals.items():
+        text = text.replace(key, literal)
     if snippets:
         text = snippets_mod.expand(text, snippets, keyword=snippet_keyword)
     if not text.strip():

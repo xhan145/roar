@@ -3,6 +3,7 @@ clipboard-paste fallback. Backend picked by platform_id + ROAR_INJECT_BACKEND.""
 import os
 
 import platform_id
+from session_guard import Delivery
 
 # Backstop: never fire a runaway injection into the focused app. Real
 # dictations are a few hundred chars; snippets are capped at 2000 and the
@@ -50,6 +51,25 @@ def inject_text(text, paste_fallback=False) -> bool:
         return False
 
 
+def inject_guarded(text, paste_fallback, verify):
+    """Return delivery certainty. The platform backend owns the final check."""
+    out = prepare(text)
+    if out is None or len(out) > MAX_PASTE or not verify():
+        return Delivery.NOT_SENT
+    try:
+        guarded = getattr(_BACKEND, "insert_guarded", None)
+        if guarded is not None:
+            return guarded(out, paste_fallback, verify)
+        if paste_fallback:
+            _BACKEND.paste_text(out)
+        else:
+            _BACKEND.type_text(out)
+        return Delivery.SENT if verify() else Delivery.UNCERTAIN
+    except Exception as exc:
+        print(f"ROAR: guarded insertion failed ({type(exc).__name__})", flush=True)
+        return Delivery.UNCERTAIN
+
+
 def send_backspaces(n) -> bool:
     try:
         _BACKEND.send_backspaces(int(n))
@@ -57,6 +77,13 @@ def send_backspaces(n) -> bool:
     except Exception as e:
         print(f"ROAR: send_backspaces failed ({e})", flush=True)
         return False
+
+
+def backspace_guarded(count, verify):
+    if not verify():
+        return False
+    guarded = getattr(_BACKEND, "backspace_guarded", None)
+    return guarded(count, verify) if guarded else send_backspaces(count) and verify()
 
 
 def send_hotkey(keys) -> bool:

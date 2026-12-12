@@ -15,7 +15,8 @@ def test_pyinstaller_ships_protocol_worker_manifest_and_uia_not_model():
     assert '("tts/worker.py", "tts")' in spec
     assert "kokoro-model-manifest.json" in spec
     assert "THIRD_PARTY_NOTICES.md" in spec
-    assert '("licenses", "licenses")' in spec
+    assert '("licenses/Apache-2.0.txt", "licenses")' in spec
+    assert '("licenses", "licenses")' not in spec
     assert '"uiautomation"' in spec
     assert "kokoro-v1_0.pth" not in spec
     assert "af_heart.pt" not in spec

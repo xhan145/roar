@@ -31,12 +31,20 @@ def _acquire_linux(fresh=False):
     return True
 
 
-def _acquire_windows():
+def _acquire_windows(name="Global\\ROARSingleton"):
     import ctypes
+    from ctypes import wintypes as wt
     global _HANDLE
     ERROR_ALREADY_EXISTS = 183
-    h = ctypes.windll.kernel32.CreateMutexW(None, False, "Global\\ROARSingleton")
-    if ctypes.windll.kernel32.GetLastError() == ERROR_ALREADY_EXISTS:
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = [wt.LPVOID, wt.BOOL, wt.LPCWSTR]
+    kernel.CreateMutexW.restype = wt.HANDLE
+    kernel.CloseHandle.argtypes = [wt.HANDLE]
+    h = kernel.CreateMutexW(None, False, name)
+    if not h:
+        return False
+    if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+        kernel.CloseHandle(h)
         return False
     _HANDLE = h
     return True

@@ -83,17 +83,16 @@ def execute(desc, deps) -> str:
         return "ok"
     except Exception as exc:  # noqa: BLE001 — dictation must never break
         try:
-            deps.log(f"flow action {action} failed: {exc}")
+            deps.log(f"Flow action failed ({type(exc).__name__})")
         except Exception:
             pass
         return f"error: {exc}"
 
 
-def build_deps(app):
+def build_deps(app, verify):
     """Real capability functions wired to the running tray app. Kept here so
     app.py stays a thin composition layer."""
     import subprocess
-    import threading
     import webbrowser
     from types import SimpleNamespace
 
@@ -111,13 +110,14 @@ def build_deps(app):
         webbrowser.open(url)
 
     def hotkey(keys):
-        injector.send_hotkey(keys)
+        if verify():
+            injector.send_hotkey(keys)
 
     def snippet(name):
         body = (app.cfg.get("snippets") or {}).get(name)
         if not body:
             raise KeyError(f"no snippet named {name!r}")
-        injector.inject_text(body, paste_fallback=app.cfg["paste_fallback"])
+        injector.inject_guarded(body, app.cfg["paste_fallback"], verify)
 
     def speak(text):
         app.tts_service.speak(text, source="flow_rule", remember=False)
@@ -146,17 +146,13 @@ def build_deps(app):
             sock.close()
 
     def webhook(url, payload):
-        def _post():
-            import json
-            import urllib.request
-            req = urllib.request.Request(
-                url, data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"})
-            try:
-                urllib.request.urlopen(req, timeout=3).close()
-            except Exception as exc:  # fire-and-forget: log only
-                app.log(f"flow webhook failed: {exc}")
-        threading.Thread(target=_post, daemon=True).start()
+        import json
+        import urllib.request
+        req = urllib.request.Request(
+            url, data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=3):
+            pass
 
     return SimpleNamespace(
         can=access.can, notify=app.notify, log=app.log,

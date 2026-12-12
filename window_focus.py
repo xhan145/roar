@@ -17,3 +17,11 @@ _BACKEND = _select()
 def current_id():      return _BACKEND.current_id()
 def active_process():  return _BACKEND.active_process()
 def active_title():    return _BACKEND.active_title()
+
+
+def destination():
+    """Capture the foreground destination once; unavailable identity fails closed."""
+    try:
+        return _BACKEND.destination()
+    except Exception:
+        return None

@@ -15,6 +15,8 @@ import pytest
 import access
 import app as app_mod
 import editing
+from performance import Timings
+from session_guard import Delivery, Destination, RecoverySlot, Session
 import gestures
 import history as history_mod
 import injector
@@ -38,7 +40,7 @@ class _StubRecorder:
     def start(self):
         pass
 
-    def stop(self):
+    def stop(self, *, discard=False):
         return np.zeros(100, dtype=np.float32)
 
 
@@ -64,7 +66,6 @@ def _make_app(tmp_path, cfg_overrides=None):
     a.cfg = cfg
     a.last_transcript = ""
     a._dictation_count = 0
-    a._session_gen = 0
     a.overlay = None
     a.history = history_mod.History(db_path=str(tmp_path / "h.db"),
                                     audio_dir=str(tmp_path / "audio"))
@@ -73,14 +74,51 @@ def _make_app(tmp_path, cfg_overrides=None):
     a.state = a.IDLE
     a.state_lock = threading.RLock()
     a.session_mode = None
-    a.jobs = queue.Queue()
+    a.jobs = queue.Queue(maxsize=1)
+    a._session = None
+    a._recovery = RecoverySlot()
+    a._timings = Timings()
+    a._reported_device = None
+    a._shutting_down = False
+    a._routes = {"clipboard": False, "notes": False, "speak": False}
+    a._notes_broken = False
+    a._launch_capture = lambda callback, *args: callback(*args)
+    a.tts_service = types.SimpleNamespace(active=False)
+    a.notify = lambda msg: None
+    a._foreground_hwnd = lambda: 42
+    a._foreground_exe = lambda: "notepad.exe"
+    a._foreground_title = lambda: ""
     a._detector = gestures.TapToggleDetector()
     a._gesture_lock = threading.Lock()
     a._defer_timer = None
+    a._gesture_session = None
     a.transcriber = types.SimpleNamespace(
         active_model="small.en",
         transcribe=lambda audio: "hello from the test")
     return a
+
+
+
+@pytest.fixture(autouse=True)
+def stub_destination(monkeypatch):
+    monkeypatch.setattr(app_mod.ROARApp, "_foreground_hwnd", staticmethod(lambda: 42))
+    monkeypatch.setattr(app_mod.ROARApp, "_foreground_exe", staticmethod(lambda: "notepad.exe"))
+    monkeypatch.setattr(app_mod.ROARApp, "_foreground_title", staticmethod(lambda: ""))
+    monkeypatch.setattr(app_mod.window_focus, "destination", lambda: Destination(
+        app_mod.ROARApp._foreground_hwnd(), app_mod.ROARApp._foreground_hwnd(),
+        70, 123, app_mod.ROARApp._foreground_exe(), app_mod.ROARApp._foreground_title()))
+    monkeypatch.setattr(app_mod.status_mod, "write_status", lambda **kwargs: True)
+    # A regression in the undo mock must never send keystrokes to the host.
+    monkeypatch.setattr(injector, "backspace_guarded", lambda n, verify: False)
+
+
+def finalize(a, audio, hwnd=None):
+    target = app_mod.window_focus.destination()
+    if hwnd is not None:
+        target = Destination(hwnd, hwnd, target.pid, target.started, target.exe, target.title)
+    now = app_mod.time.monotonic()
+    a._session = Session(target, now, phase="queued", stopped=now)
+    a._handle_transcription(audio, a._session)
 
 
 def _loud_audio(seconds=1.0):
@@ -90,11 +128,11 @@ def _loud_audio(seconds=1.0):
 
 def test_transcription_records_history(tmp_path, monkeypatch):
     injected = {}
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False:
-                        injected.update(text=text) or True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify:
+                        injected.update(text=text) or Delivery.SENT)
     a = _make_app(tmp_path)
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     # commands.process capitalizes the sentence start
     assert injected["text"] == "Hello from the test"
     rows = a.history.list()
@@ -105,46 +143,46 @@ def test_transcription_records_history(tmp_path, monkeypatch):
 
 
 def test_gated_audio_records_nothing(tmp_path, monkeypatch):
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path)
-    a._handle_transcription(np.zeros(recorder_mod.SAMPLE_RATE, dtype=np.float32))
+    finalize(a, np.zeros(recorder_mod.SAMPLE_RATE, dtype=np.float32))
     assert a.history.list() == []
     a.history.close()
 
 
 def test_history_disabled_records_nothing(tmp_path, monkeypatch):
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path, {"history_enabled": False})
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert a.history.list() == []
     a.history.close()
 
 
 def test_retained_audio_saved_on_capture(tmp_path, monkeypatch):
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path, {"audio_retention_days": 7})
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     rows = a.history.list()
     assert len(rows) == 1 and rows[0]["has_audio"] is True
     a.history.close()
 
 
 def test_duration_recorded(tmp_path, monkeypatch):
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path)
-    a._handle_transcription(_loud_audio(seconds=2.0))
+    finalize(a, _loud_audio(seconds=2.0))
     row = a.history.list()[0]
     assert row["duration_s"] is not None and abs(row["duration_s"] - 2.0) < 0.01
     a.history.close()
 
 
 def test_rebuild_hotwords_merges_custom_and_signature(tmp_path, monkeypatch, grandfathered):
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: None)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: None)
     a = _make_app(tmp_path)
     a.cfg["custom_vocabulary"] = ["ScratchEdge"]
     a.cfg["auto_vocabulary"] = True
@@ -164,15 +202,15 @@ def test_scratch_undoes_last_injection(tmp_path, monkeypatch):
     sent = {"backspaces": 0}
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_hwnd",
                         staticmethod(lambda: 42))
-    monkeypatch.setattr(app_mod, "send_backspaces",
-                        lambda n: sent.__setitem__("backspaces", n))
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "backspace_guarded",
+                        lambda n, verify: sent.__setitem__("backspaces", n) or True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path)
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert a.history.stats()["count"] == 1
     a.transcriber.transcribe = lambda audio: "scratch that"
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     # prepared text = pipeline text + trailing space
     assert sent["backspaces"] == len("Hello from the test ")
     assert a.history.stats()["count"] == 0    # history row removed
@@ -182,14 +220,14 @@ def test_scratch_undoes_last_injection(tmp_path, monkeypatch):
 def test_scratch_keeps_history_when_backspaces_fail(tmp_path, monkeypatch):
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_hwnd",
                         staticmethod(lambda: 42))
-    monkeypatch.setattr(app_mod, "send_backspaces", lambda n: False)
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "backspace_guarded", lambda n, verify: False)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path)
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert a.history.stats()["count"] == 1
     a.transcriber.transcribe = lambda audio: "scratch that"
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert a.history.stats()["count"] == 1    # history row kept — backspaces failed
     a.history.close()
 
@@ -199,15 +237,15 @@ def test_scratch_refuses_on_focus_change(tmp_path, monkeypatch):
     hwnd = {"v": 42}
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_hwnd",
                         staticmethod(lambda: hwnd["v"]))
-    monkeypatch.setattr(app_mod, "send_backspaces",
-                        lambda n: sent.__setitem__("backspaces", n))
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "backspace_guarded",
+                        lambda n, verify: sent.__setitem__("backspaces", n) or True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path)
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     hwnd["v"] = 99                            # user clicked elsewhere
     a.transcriber.transcribe = lambda audio: "scratch that"
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert sent["backspaces"] == 0            # refused
     assert a.history.stats()["count"] == 1    # row kept
     a.history.close()
@@ -218,11 +256,10 @@ def test_transcription_refuses_to_inject_when_focus_changed(tmp_path, monkeypatc
     hwnd = {"v": 99}
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_hwnd",
                         staticmethod(lambda: hwnd["v"]))
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: calls.append(text) or True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: calls.append(text) or Delivery.SENT)
     a = _make_app(tmp_path)
-    a._target_hwnd = 42
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio(), hwnd=42)
     assert calls == []
     assert a.history.stats()["count"] == 0
     a.history.close()
@@ -232,17 +269,16 @@ def test_transcription_records_target_window_from_recording_start(tmp_path, monk
     hwnd = {"v": 42}
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_hwnd",
                         staticmethod(lambda: hwnd["v"]))
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path)
-    a._target_hwnd = 42
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio(), hwnd=42)
     hwnd["v"] = 99
     a.transcriber.transcribe = lambda audio: "scratch that"
     sent = {"backspaces": 0}
-    monkeypatch.setattr(app_mod, "send_backspaces",
-                        lambda n: sent.__setitem__("backspaces", n))
-    a._handle_transcription(_loud_audio())
+    monkeypatch.setattr(injector, "backspace_guarded",
+                        lambda n, verify: sent.__setitem__("backspaces", n) or True)
+    finalize(a, _loud_audio())
     assert sent["backspaces"] == 0
     assert a.history.stats()["count"] == 1
     a.history.close()
@@ -250,49 +286,49 @@ def test_transcription_records_target_window_from_recording_start(tmp_path, monk
 
 def test_milestone_unlock_records_and_notifies(tmp_path, monkeypatch):
     notes = []
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path, {"milestones_enabled": True,
                              "milestone_notifications": True})
     a.notify = lambda msg: notes.append(msg)
     a.transcriber.transcribe = lambda audio: "word " * 1000
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert a.history.unlocks().get(1000) is not None
     assert any("First Roar" in n for n in notes)
     a.history.close()
 
 
 def test_milestone_disabled_no_unlock(tmp_path, monkeypatch):
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path, {"milestones_enabled": False})
     a.notify = lambda msg: None
     a.transcriber.transcribe = lambda audio: "word " * 1000
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert a.history.unlocks() == {}
     a.history.close()
 
 
 def test_milestone_no_renotify_after_history_clear(tmp_path, monkeypatch):
     notes = []
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path, {"milestones_enabled": True,
                              "milestone_notifications": True})
     a.notify = lambda msg: notes.append(msg)
     a.transcriber.transcribe = lambda audio: "word " * 1000
-    a._handle_transcription(_loud_audio())          # crosses First Roar -> 1 note
+    finalize(a, _loud_audio())          # crosses First Roar -> 1 note
     assert len([n for n in notes if "First Roar" in n]) == 1
     a.history.clear()                                # badges sticky, total -> 0
-    a._handle_transcription(_loud_audio())           # re-crosses 1000
+    finalize(a, _loud_audio())           # re-crosses 1000
     # badge already earned -> must NOT notify again
     assert len([n for n in notes if "First Roar" in n]) == 1
     a.history.close()
 
 
 def test_double_tap_enters_handsfree(tmp_path, monkeypatch):
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path)
     a.notify = lambda msg: None
     a.recorder = _StubRecorder()
@@ -311,8 +347,8 @@ def test_double_tap_enters_handsfree(tmp_path, monkeypatch):
 
 
 def test_hold_is_still_ptt(tmp_path, monkeypatch):
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     a = _make_app(tmp_path)
     a.notify = lambda msg: None
     a.recorder = _StubRecorder()
@@ -326,45 +362,45 @@ def test_hold_is_still_ptt(tmp_path, monkeypatch):
 
 def test_context_aware_casual_app_keeps_texting_style(tmp_path, monkeypatch, grandfathered):
     injected = {}
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: injected.update(text=text))
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: injected.update(text=text) or Delivery.SENT)
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_exe",
                         staticmethod(lambda: "discord.exe"))
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_title",
                         staticmethod(lambda: "Discord"))
     a = _make_app(tmp_path, {"context_aware": True})
     a.transcriber.transcribe = lambda audio: "like, um hello from the test"
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert injected["text"] == "like, hello from the test"  # lowercase, keeps "like"
     a.history.close()
 
 
 def test_context_aware_formal_app_polishes(tmp_path, monkeypatch, grandfathered):
     injected = {}
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: injected.update(text=text))
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: injected.update(text=text) or Delivery.SENT)
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_exe",
                         staticmethod(lambda: "outlook.exe"))
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_title",
                         staticmethod(lambda: "Inbox - Outlook"))
     a = _make_app(tmp_path, {"context_aware": True})
     a.transcriber.transcribe = lambda audio: "you know, um hello from the test"
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert injected["text"] == "Hello from the test"
     a.history.close()
 
 
 def test_context_aware_code_editor_is_verbatim(tmp_path, monkeypatch, grandfathered):
     injected = {}
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: injected.update(text=text))
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: injected.update(text=text) or Delivery.SENT)
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_exe",
                         staticmethod(lambda: "code.exe"))
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_title",
                         staticmethod(lambda: "Visual Studio Code"))
     a = _make_app(tmp_path, {"context_aware": True})
     a.transcriber.transcribe = lambda audio: "um hello from the test"
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert injected["text"] == "um hello from the test"
     a.history.close()
 
@@ -374,8 +410,8 @@ def test_fresh_core_install_is_gated_but_dictation_still_works(tmp_path, monkeyp
     — but plain dictation still works and is cleanly formatted. A gate must never
     be able to break dictation itself."""
     injected = {}
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: injected.update(text=text))
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: injected.update(text=text) or Delivery.SENT)
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_exe",
                         staticmethod(lambda: "code.exe"))
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_title",
@@ -384,7 +420,7 @@ def test_fresh_core_install_is_gated_but_dictation_still_works(tmp_path, monkeyp
     monkeypatch.setattr(access, "grants", lambda: frozenset())   # fresh install
     a = _make_app(tmp_path, {"context_aware": True})
     a.transcriber.transcribe = lambda audio: "um hello from the test"
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     # the code-editor profile (verbatim) is Developer-only, so it does NOT apply;
     # the user still gets working, cleanly-formatted dictation
     assert injected["text"] == "Hello from the test"
@@ -395,8 +431,8 @@ def test_unentitled_code_mode_steps_down_without_touching_config(tmp_path, monke
     """Dropping to Core must not rewrite the user's settings: format_mode stays
     'code' on disk while the BEHAVIOR resolves down, so restoring a license
     reactivates it with no reconfiguration."""
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     monkeypatch.setattr(access, "edition", lambda: "core")
     monkeypatch.setattr(access, "grants", lambda: frozenset())
     a = _make_app(tmp_path, {"format_mode": "code", "snippets": {"sig": "Greg"}})
@@ -409,8 +445,8 @@ def test_unentitled_code_mode_steps_down_without_touching_config(tmp_path, monke
 
 
 def test_restoring_entitlement_reactivates_saved_paid_settings(tmp_path, monkeypatch):
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     monkeypatch.setattr(access, "edition", lambda: "developer")
     monkeypatch.setattr(access, "grants", lambda: frozenset())
     a = _make_app(tmp_path, {"format_mode": "code", "snippets": {"sig": "Greg"}})
@@ -422,15 +458,15 @@ def test_restoring_entitlement_reactivates_saved_paid_settings(tmp_path, monkeyp
 
 def test_context_aware_off_reverts_to_normal_user_settings(tmp_path, monkeypatch):
     injected = {}
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: injected.update(text=text))
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: injected.update(text=text) or Delivery.SENT)
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_exe",
                         staticmethod(lambda: "code.exe"))
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_title",
                         staticmethod(lambda: "Visual Studio Code"))
     a = _make_app(tmp_path, {"context_aware": False, "cleanup_enabled": False})
     a.transcriber.transcribe = lambda audio: "um hello from the test"
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert injected["text"] == "Um hello from the test"   # no profile applied
     a.history.close()
 
@@ -438,73 +474,71 @@ def test_context_aware_off_reverts_to_normal_user_settings(tmp_path, monkeypatch
 def test_focus_change_blocks_injection(tmp_path, monkeypatch):
     injected = {}
     notes = []
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: injected.update(text=text))
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: injected.update(text=text) or Delivery.SENT)
     hwnd = {"v": 42}
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_hwnd",
                         staticmethod(lambda: hwnd["v"]))
     a = _make_app(tmp_path)
     a.notify = lambda msg: notes.append(msg)
-    a._target_hwnd = 42            # captured at recording start
     hwnd["v"] = 99                 # user clicked elsewhere before transcribe done
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio(), hwnd=42)
     assert injected == {}                          # nothing typed
     assert a.history.list() == []                  # nothing recorded
-    assert any("did not type" in n for n in notes)
+    assert any("destination changed" in n for n in notes)
     a.history.close()
 
 
 def test_focus_same_still_injects(tmp_path, monkeypatch):
     injected = {}
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: injected.update(text=text))
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: injected.update(text=text) or Delivery.SENT)
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_hwnd",
                         staticmethod(lambda: 42))
     a = _make_app(tmp_path)
-    a._target_hwnd = 42
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio(), hwnd=42)
     assert injected["text"] == "Hello from the test"
     a.history.close()
 
 
 def test_profile_lookup_failure_is_safe(tmp_path, monkeypatch):
     injected = {}
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: injected.update(text=text))
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: injected.update(text=text) or Delivery.SENT)
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_exe",
                         staticmethod(lambda: ""))       # lookup failed
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_title",
                         staticmethod(lambda: ""))
     a = _make_app(tmp_path, {"context_aware": True})
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert injected["text"] == "Hello from the test"     # user defaults apply
     a.history.close()
 
 
 def test_profiles_do_not_mutate_global_settings(tmp_path, monkeypatch):
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_exe",
                         staticmethod(lambda: "code.exe"))
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_title",
                         staticmethod(lambda: ""))
     a = _make_app(tmp_path, {"context_aware": True, "cleanup_enabled": True})
     before = dict(a.cfg)
-    a._handle_transcription(_loud_audio())               # code profile applied
+    finalize(a, _loud_audio())               # code profile applied
     assert a.cfg == before                                # per-dictation only
     a.history.close()
 
 
 def test_window_title_never_logged(tmp_path, monkeypatch):
     logs = []
-    monkeypatch.setattr(injector, "inject_text",
-                        lambda text, paste_fallback=False: True)
+    monkeypatch.setattr(injector, "inject_guarded",
+                        lambda text, paste_fallback, verify: Delivery.SENT)
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_exe",
                         staticmethod(lambda: "chrome.exe"))
     monkeypatch.setattr(app_mod.ROARApp, "_foreground_title",
                         staticmethod(lambda: "SECRET BANKING TAB - WhatsApp"))
     a = _make_app(tmp_path, {"context_aware": True})
     a.log = lambda m: logs.append(m)
-    a._handle_transcription(_loud_audio())
+    finalize(a, _loud_audio())
     assert all("SECRET" not in m and "BANKING" not in m for m in logs)
     a.history.close()

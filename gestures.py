@@ -20,7 +20,7 @@ class TapToggleDetector:
     def feed(self, kind, now):
         if kind == "down":
             if self._handsfree:
-                self._reset()
+                self.reset()
                 return STOP
             if (self._last_tap_up is not None
                     and now - self._last_tap_up <= self.double_tap_s):
@@ -50,7 +50,7 @@ class TapToggleDetector:
             return FINISH
         return NONE
 
-    def _reset(self):
+    def reset(self):
         self._handsfree = False
         self._press_start = None
         self._last_tap_up = None

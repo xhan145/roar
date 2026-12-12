@@ -1,9 +1,12 @@
-# Selling ROAR with Stripe Payment Links
+# Historical manual Stripe Payment Links
 
-ROAR's site is **static** (GitHub Pages), so there is no server to create
-Checkout Sessions and nothing to receive a webhook. Payment Links are the right
-fit: Stripe hosts the payment page, and the amount is fixed on Stripe's side, so
-a visitor cannot tamper with the price even though the link is public.
+The public checkout uses the official pricing page. The repository documents
+the PayPal fulfillment service separately. The steps below describe the old
+manual Stripe workflow and do not change the live checkout.
+[Official pricing](https://getroar.tech/#pricing) · [PayPal fulfillment](VERCEL_FULFILLMENT.md)
+
+The old site used static GitHub Pages. A Stripe Payment Link hosted its own
+payment form and kept the purchase amount on the processor side.
 
 ## 1. Create three one-time prices
 
@@ -24,7 +27,7 @@ source of truth for what ROAR costs; Stripe is just where the money moves.
 For each product, create a Payment Link. Under "After payment", set a redirect
 to:
 
-    https://xhan145.github.io/roar/purchase/success.html
+    https://getroar.tech/purchase/success.html
 
 Collect the buyer's email — you need it to send the licence.
 
@@ -40,9 +43,8 @@ purchase: {
 },
 ```
 
-Commit and push; GitHub Pages redeploys from `site/`. Any edition left as `""`
-keeps the pre-order email fallback, so you can turn checkout on one tier at a
-time.
+In the historical deployment, GitHub Pages served `site/`. An edition left
+empty offered a pre-order email link.
 
 Payment Links are **public URLs and are safe to commit**. A Stripe *secret key*
 or *webhook secret* is never safe to commit — and this setup does not need one.

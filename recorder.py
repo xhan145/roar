@@ -1,10 +1,13 @@
 """Microphone capture (16 kHz mono float32), RMS energy gate, feedback tones."""
 import threading
+import time
 
 import numpy as np
 import sounddevice as sd
 
 SAMPLE_RATE = 16000
+MAX_RECORD_SECONDS = 300
+RECORD_LIMIT_MESSAGE = "Recording reached the five-minute limit."
 
 
 def rms(audio: np.ndarray) -> float:
@@ -83,48 +86,134 @@ class Recorder:
         self._stream = None
         self._chunks = []
         self._lock = threading.Lock()
+        self._rate = SAMPLE_RATE
+        self._count = 0
+        self._last_block = 0.0
+        self._invalid = False
 
     def start(self):
-        with self._lock:
-            if self._stream is not None:
+        if self._stream is not None:
+            return
+        info = sd.query_devices(self.device, "input")
+        native = int(info["default_samplerate"])
+        last_error = None
+        for rate in dict.fromkeys((SAMPLE_RATE, native)):
+            if not 8000 <= rate <= 192000:
+                continue
+            with self._lock:
+                self._rate = rate
+                self._count = 0
+                self._last_block = time.monotonic()
+                self._invalid = False
+                self._chunks = []
+            stream = None
+            try:
+                stream = sd.InputStream(
+                    samplerate=rate, channels=1, dtype="float32",
+                    device=self.device, callback=self._callback)
+                stream.start()
+                self._stream = stream
                 return
+            except (sd.PortAudioError, ValueError, OSError) as exc:
+                last_error = exc
+                if stream is not None:
+                    stream.close()
+        with self._lock:
             self._chunks = []
-            self._stream = sd.InputStream(
-                samplerate=SAMPLE_RATE,
-                channels=1,
-                dtype="float32",
-                device=self.device,
-                callback=self._callback,
-            )
-            self._stream.start()
+        raise RuntimeError("microphone could not start") from last_error
 
     def _callback(self, indata, frames, time_info, status):
-        self._chunks.append(indata[:, 0].copy())
+        mono = indata[:, 0]
+        with self._lock:
+            self._last_block = time.monotonic()
+            if not np.isfinite(mono).all():
+                self._invalid = True
+                return
+            room = MAX_RECORD_SECONDS * self._rate - self._count
+            if room > 0 and frames:
+                block = mono[:room].copy()
+                self._chunks.append(block)
+                self._count += block.size
         if self.on_level is not None:
             try:
-                self.on_level(normalize_level(rms(indata[:, 0])))
+                self.on_level(normalize_level(rms(mono)))
             except Exception:
                 pass  # level feed is cosmetic
 
     def snapshot(self):
         """Copy of everything recorded so far, without stopping the stream."""
-        with self._lock:
-            if not self._chunks:
-                return np.zeros(0, dtype=np.float32)
-            return np.concatenate(self._chunks).copy()
+        return self._snapshot()
 
-    def stop(self) -> np.ndarray:
+    def snapshot_tail(self, seconds=15):
+        """Materialize only the tail that preview inference can consume."""
+        return self._snapshot(seconds)
+
+    def _snapshot(self, seconds=None):
         with self._lock:
-            if self._stream is None:
-                return np.zeros(0, dtype=np.float32)
+            rate = self._rate
+            if seconds is None:
+                chunks = self._chunks[:]
+            else:
+                remaining = int(seconds * rate)
+                chunks = []
+                for block in reversed(self._chunks):
+                    if remaining <= 0:
+                        break
+                    chunks.append(block[-remaining:])
+                    remaining -= block.size
+                chunks.reverse()
+        return self._flatten(chunks, rate)
+
+    @staticmethod
+    def _flatten(chunks, rate):
+        if not chunks:
+            return np.empty(0, dtype=np.float32)
+        audio = np.concatenate(chunks)
+        if rate == SAMPLE_RATE:
+            return audio
+        import av
+        frame = av.AudioFrame.from_ndarray(audio[None, :], format="flt", layout="mono")
+        frame.sample_rate = rate
+        resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
+        output = resampler.resample(frame) + resampler.resample(None)
+        return np.concatenate([part.to_ndarray().ravel() for part in output]) if output else (
+            np.empty(0, dtype=np.float32))
+
+    def health(self):
+        with self._lock:
+            invalid = self._invalid
+            limit = self._count >= MAX_RECORD_SECONDS * self._rate
+            stale = time.monotonic() - self._last_block > 2.0
+        if invalid:
+            return "Microphone sent invalid audio. Reconnect it and try again."
+        if limit:
+            return RECORD_LIMIT_MESSAGE
+        stream = self._stream
+        if stream is not None:
             try:
-                self._stream.stop()
-                self._stream.close()
-            finally:
-                self._stream = None
-            if not self._chunks:
-                return np.zeros(0, dtype=np.float32)
-            return np.concatenate(self._chunks)
+                if stale or not stream.active:
+                    return "Microphone stopped responding. Reconnect it and try again."
+            except (sd.PortAudioError, OSError):
+                return "Microphone stopped responding. Reconnect it and try again."
+        return None
+
+    def stop(self, *, discard=False) -> np.ndarray:
+        stream, self._stream = self._stream, None
+        try:
+            if stream is not None:
+                try:
+                    stream.abort() if discard else stream.stop()
+                finally:
+                    stream.close()
+        finally:
+            with self._lock:
+                chunks, self._chunks = self._chunks, []
+                rate = self._rate
+                invalid = self._invalid
+                self._count = 0
+        if invalid and not discard:
+            raise ValueError("invalid microphone audio")
+        return self._flatten([] if discard else chunks, rate)
 
 
 def list_input_devices():

@@ -1,13 +1,13 @@
 import os
 import subprocess
-import sys
+from tests.smoke_process import command
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def test_settings_smoke():
+def test_settings_smoke(tmp_path):
     proc = subprocess.Popen(
-        [sys.executable, "app.py", "--settings", "--smoke"],
+        command(tmp_path, "--settings"),
         cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     out, _ = proc.communicate(timeout=120)
     assert "ROAR: settings window ready" in out
