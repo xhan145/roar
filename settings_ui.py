@@ -156,12 +156,14 @@ class SettingsAPI:
         cfg = cfg or config_mod.load(self.config_path)
         pack_dir = model_manager.configured_pack_dir(cfg)
         pack = model_manager.inspect_pack(pack_dir, verify_hashes=True)
+        runtime = model_manager.kokoro_runtime_status()
         st = status_mod.read_status()
         live = bool(st.get("updated_at")
                     and _time.time() - st["updated_at"] < 15)
         return {
             "pack": {key: value for key, value in pack.items()
                      if key != "path"},
+            "runtime": runtime,
             "voices": catalog(pack_dir),
             "output_devices": list_output_devices(),
             "state": (st.get("tts_state") if live else None) or (
@@ -266,23 +268,46 @@ class SettingsAPI:
         return send(payload)
 
     def tts_import_pack(self):
+        return self._tts_import_voice_pack(archive=False)
+
+    def tts_import_zip(self):
+        return self._tts_import_voice_pack(archive=True)
+
+    def _tts_import_voice_pack(self, archive):
         import webview
         from tts import model_manager
         if _WINDOW is None:
             return {"error": "No Settings window is available."}
-        selected = _WINDOW.create_file_dialog(webview.FOLDER_DIALOG)
+        if archive:
+            selected = _WINDOW.create_file_dialog(
+                webview.OPEN_DIALOG,
+                file_types=("ROAR Kokoro voice pack (*.zip)",),
+            )
+        else:
+            selected = _WINDOW.create_file_dialog(webview.FOLDER_DIALOG)
         if not selected:
             return {"cancelled": True}
         source = selected if isinstance(selected, str) else selected[0]
         try:
             # Release worker file handles before atomic replacement.
             self.tts_command("unload")
-            result = model_manager.install_pack(source)
+            result = model_manager.import_voice_pack(source)
             self._write(tts_model_path=None)
             result.pop("path", None)
             return {"ok": True, "pack": result}
+        except model_manager.ModelPackError as exc:
+            message = str(exc)
+            if "docs/TTS_TROUBLESHOOTING.md" not in message:
+                message = f"{message} See docs/TTS_TROUBLESHOOTING.md."
+            return {"error": message}
         except Exception as exc:
-            return {"error": f"Voice pack was not installed: {exc}"}
+            return {"error": (
+                "Voice pack was not installed. Expected a ROAR Kokoro "
+                "voice-pack .zip or folder containing manifest.json, or a "
+                "verified Kokoro-82M folder with config.json, "
+                "kokoro-v1_0.pth, and voice files. "
+                f"({exc}) See docs/TTS_TROUBLESHOOTING.md."
+            )}
 
     def tts_remove_pack(self):
         from tts import model_manager

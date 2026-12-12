@@ -47,12 +47,28 @@ class KokoroEngine:
         self._current_id = None
         self.metrics = {}
         self._ready_received = False
+        self._pack_config = None
+
+    def set_pack_config(self, cfg):
+        """Remember the app config used to resolve the active voice pack."""
+        if not isinstance(cfg, dict):
+            raise TypeError("voice-pack config must be a mapping")
+        self._pack_config = cfg
+
+    def _pack_mapping(self, config=None):
+        if isinstance(config, dict):
+            return config
+        if config is not None:
+            return {"tts_model_path": getattr(config, "model_path", None)}
+        if self._pack_config is not None:
+            return self._pack_config
+        if self._config is not None:
+            return {"tts_model_path": self._config.model_path}
+        return {}
 
     def is_available(self):
-        if self._config is not None:
-            pack = self._config.model_path or model_manager.default_pack_dir()
-        else:
-            pack = model_manager.default_pack_dir()
+        cfg = self._pack_mapping()
+        pack = model_manager.configured_pack_dir(cfg)
         return (model_manager.inspect_pack(pack, verify_hashes=False)["valid"]
                 and self._candidate_python_command() is not None)
 
@@ -60,7 +76,9 @@ class KokoroEngine:
         if self._process is not None and self._process.poll() is None:
             self._config = config
             return
-        pack_dir = config.model_path or model_manager.default_pack_dir()
+        cfg = {"tts_model_path": config.model_path}
+        self._pack_config = cfg
+        pack_dir = model_manager.configured_pack_dir(cfg)
         model_manager.verify_pack(pack_dir, verify_hashes=True)
         python_cmd = self._find_python_command()
         if not python_cmd:

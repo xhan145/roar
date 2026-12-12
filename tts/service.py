@@ -58,7 +58,7 @@ class TTSService:
         self.listener = listener
         self.logger = logger or (lambda event, fields: None)
         self._state_lock = threading.RLock()
-        self._state = (TTSState.UNLOADED if engine.is_available()
+        self._state = (TTSState.UNLOADED if self._engine_available()
                        else TTSState.UNAVAILABLE)
         self._jobs = queue.Queue(maxsize=max(1, queue_size))
         self._stop_event = threading.Event()
@@ -95,7 +95,7 @@ class TTSService:
             self.stop(clear_last=False)
             self.engine.unload()
             self._loaded = False
-            target = (TTSState.UNLOADED if self.engine.is_available()
+            target = (TTSState.UNLOADED if self._engine_available()
                       else TTSState.UNAVAILABLE)
             self._force_state(target)
         if config.enabled and config.preload_model and not self._loaded:
@@ -207,7 +207,7 @@ class TTSService:
             self.engine.unload()
         finally:
             self._loaded = False
-            self._force_state(TTSState.UNLOADED if self.engine.is_available()
+            self._force_state(TTSState.UNLOADED if self._engine_available()
                               else TTSState.UNAVAILABLE)
         return True
 
@@ -240,10 +240,17 @@ class TTSService:
                 request, callback = payload
                 self._run_request(request, callback)
 
+    def _engine_available(self):
+        """Ask the engine using the same pack directory Settings resolves."""
+        setter = getattr(self.engine, "set_pack_config", None)
+        if callable(setter):
+            setter({"tts_model_path": self.config.model_path})
+        return self.engine.is_available()
+
     def _ensure_loaded(self):
         if self._loaded:
             return
-        if not self.engine.is_available():
+        if not self._engine_available():
             self._force_state(TTSState.UNAVAILABLE)
             raise RuntimeError("local voice model or runtime is unavailable")
         self._transition(TTSState.LOADING)

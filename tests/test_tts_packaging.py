@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 
@@ -33,5 +35,17 @@ def test_no_model_or_voice_binary_is_tracked():
 
 def test_optional_prepare_commands_are_never_called_by_application():
     app = Path("app.py").read_text(encoding="utf-8")
+    spec = Path("roar.spec").read_text(encoding="utf-8")
     assert "prepare_kokoro_runtime" not in app
     assert "prepare_kokoro_voice_pack" not in app
+    assert "prepare_kokoro_voice_pack.py" not in spec
+
+
+def test_prepare_voice_pack_help_lists_zip():
+    completed = subprocess.run(
+        [sys.executable, "scripts/prepare_kokoro_voice_pack.py", "--help"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "--zip" in completed.stdout
