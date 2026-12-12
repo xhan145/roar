@@ -429,12 +429,14 @@ class ROARApp:
         except Exception as exc:
             self.log(f"microphone open failed ({type(exc).__name__})")
             self._end_session(session, message=(
-                "Microphone unavailable. Check Windows microphone access or select another input."))
+                "Microphone unavailable. Check microphone permission or select another input."))
             return
         with self.state_lock:
-            if self._session is not session:
-                return
-            if session.advance("starting", "listening") and not self._shutting_down:
+            if self._session is not session or self._shutting_down:
+                # Open finished after cancel, quit, or a cleared session.
+                # Always release the device; do not resume a dead dictation.
+                discard = True
+            elif session.advance("starting", "listening"):
                 self._timings.add("record_start", time.monotonic() - session.began)
                 session.preview_at = time.monotonic() + .7
                 self._set_state(self.RECORDING)
@@ -442,7 +444,8 @@ class ROARApp:
                     self.overlay.show_recording()
                 recorder_mod.play_tone("start", self.cfg["tones_enabled"])
                 return
-            discard = session.phase == "cancel_capture" or self._shutting_down
+            else:
+                discard = session.phase == "cancel_capture"
         self._close_microphone(session, discard)
 
     def _finish_recording(self):
@@ -478,7 +481,11 @@ class ROARApp:
             if not session.advance("stopping", "queued"):
                 return
             recorder_mod.play_tone("stop", self.cfg["tones_enabled"])
-            self.jobs.put_nowait((session, audio))
+            try:
+                self.jobs.put_nowait((session, audio))
+            except queue.Full:
+                self._end_session(session, message=(
+                    "Dictation is still finishing. Try again in a moment."))
 
     def _cancel_dictation(self):
         with self.state_lock:
@@ -506,7 +513,8 @@ class ROARApp:
                                      name="ROAR-cancel-preview", daemon=True).start()
             return True
 
-    def _end_session(self, session, message=None, recovery=False, completed=False):
+    def _end_session(self, session, message=None, recovery=False, completed=False,
+                     retryable=False):
         with self.state_lock:
             if session is not self._session:
                 return
@@ -519,7 +527,9 @@ class ROARApp:
                 self._timings.add("stop_to_finish", time.monotonic() - session.stopped)
             if self.overlay is not None:
                 if recovery and self.cfg.get("fob_enabled", True):
-                    self.overlay.show_status("recovery", "Dictation ready • right-click for actions")
+                    self.overlay.show_status(
+                        "recovery", "Dictation ready • right-click for actions",
+                        retryable=retryable)
                 elif message and not cancelled and self.cfg.get("overlay_enabled", True):
                     self.overlay.show_status("error", message, seconds=3)
                 elif completed and self.cfg.get("overlay_enabled", True):
@@ -875,7 +885,9 @@ class ROARApp:
                 message = "Insertion may be incomplete. Copy the dictation from the ROAR menu."
             else:
                 message = "Dictation ready — insertion was blocked."
-            self._end_session(session, message=message, recovery=offered)
+            self._end_session(
+                session, message=message, recovery=offered,
+                retryable=offered and outcome is Delivery.NOT_SENT)
 
     def _recovery_available(self, retry=False):
         with self.state_lock:
@@ -1254,7 +1266,7 @@ class ROARApp:
                  visible=lambda item: self._recovery_available()),
             Item("Discard recovered text", self._discard_recovery,
                  visible=lambda item: self._recovery_available()),
-            Item("Retry after focusing destination (Ctrl+Alt+F10)", None, enabled=False,
+            Item("How to retry recovered text", self._explain_retry,
                  visible=lambda item: self._recovery_available(retry=True)),
             Item("Model", Menu(*[model_item(m) for m in MODEL_CHOICES])),
             Item("Input device", Menu(device_items)),
@@ -1317,7 +1329,14 @@ class ROARApp:
 
     # -- the movable mic fob ----------------------------------------------
 
+    def _explain_retry(self):
+        """Tell the user how to retry. Do not insert here: opening a menu can
+        move focus off the editor the text was meant for."""
+        self.notify("Focus the destination, then press Ctrl+Alt+F10 to retry once.")
+
     def _on_fob_menu(self, action):
+        """Right-click menu on the fob (called from the overlay's Tk thread;
+        every branch is thread-safe or hops threads itself)."""
         if action == "cancel":
             self._cancel_dictation()
             return
@@ -1328,10 +1347,8 @@ class ROARApp:
             self._discard_recovery()
             return
         if action == "retry_help":
-            self.notify("Focus the destination, then press Ctrl+Alt+F10 to retry.")
+            self._explain_retry()
             return
-        """Right-click menu on the fob (called from the overlay's Tk thread;
-        every branch is thread-safe or hops threads itself)."""
         if action == "scratch":
             self._scratch()
         elif action == "read_selected":

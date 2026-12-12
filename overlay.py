@@ -56,6 +56,25 @@ def bar_cluster_x(has_text, w=W):
     return 18 if has_text else (w - CLUSTER_W) // 2
 
 
+def menu_actions(mode, retryable=False):
+    """Fob menu entries. Retry is an explanation, not an insert: the menu
+    itself can move focus off the destination."""
+    items = [("Scratch that", "scratch"),
+             ("Read selected text", "read_selected"),
+             ("Live transcript", "transcript"),
+             ("Open Settings", "settings"),
+             ("Hide fob", "hide")]
+    if mode in {"recording", "transcribing"}:
+        items.insert(0, ("Cancel dictation (Esc)", "cancel"))
+    if mode == "recovery":
+        extra = [("Copy recovered text", "copy_recovery"),
+                 ("Discard recovered text", "discard_recovery")]
+        if retryable:
+            extra.append(("How to retry (Ctrl+Alt+F10)", "retry_help"))
+        items[0:0] = extra
+    return items
+
+
 def fit_tail(text, budget_px, measure):
     """Shave chars off the head until the text fits budget_px (measured in
     real font pixels) — char-count truncation alone overflows on wide glyphs."""
@@ -89,6 +108,7 @@ class Overlay:
         self._appearance = appearance
         self._reduced_motion = False
         self._scale = 1.0
+        self._retryable = False
 
     # -- thread-side ------------------------------------------------------
     def _run(self):
@@ -298,17 +318,7 @@ class Overlay:
         try:
             import tkinter as tk
             menu = tk.Menu(self._root, tearoff=0)
-            items = [("Scratch that", "scratch"),
-                                  ("Read selected text", "read_selected"),
-                                  ("Live transcript", "transcript"),
-                                  ("Open Settings", "settings"),
-                                  ("Hide fob", "hide")]
-            if self._mode in {"recording", "transcribing"}:
-                items.insert(0, ("Cancel dictation (Esc)", "cancel"))
-            if self._mode == "recovery":
-                items[0:0] = [("Copy recovered text", "copy_recovery"),
-                              ("Discard recovered text", "discard_recovery")]
-            for label, action in items:
+            for label, action in menu_actions(self._mode, self._retryable):
                 menu.add_command(
                     label=label,
                     command=lambda a=action: self._safe_callback(
@@ -487,6 +497,7 @@ class Overlay:
             self._partial = ""
             self._message = ""
             self._expires = None
+            self._retryable = False
             self._apply_mode()
         self._post("mode", f)
 
@@ -499,11 +510,12 @@ class Overlay:
     def show_transcribing(self):
         self.show_status("transcribing", "Transcribing • Esc to cancel")
 
-    def show_status(self, mode, message, seconds=None):
+    def show_status(self, mode, message, seconds=None, retryable=False):
         def f():
             self._mode = mode
             self._message = message
             self._partial = ""
+            self._retryable = bool(retryable) and mode == "recovery"
             self._expires = time.monotonic() + seconds if seconds is not None else None
             self._apply_mode()
         self._post("mode", f)
@@ -511,6 +523,7 @@ class Overlay:
     def _rest(self):
         self._partial = self._message = ""
         self._expires = None
+        self._retryable = False
         self._mode = "dot" if self._fob_enabled else "hidden"
         self._apply_mode()
 

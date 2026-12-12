@@ -17,6 +17,11 @@
 - Dictation formatting protects written URLs, paths, quoted text and technical
   identifiers. Home shows the active engine and recent dictation timing.
 - Buy and upgrade from the official [ROAR pricing page](https://getroar.tech/#pricing).
+- On Linux, a normal window can change its title without looking like a new
+  destination. A browser tab change still blocks insertion. Typed text is
+  checked between chunks, and a microphone that opens after its dictation
+  was dismissed is closed. The recovery menu explains Ctrl+Alt+F10 instead
+  of showing a control that does nothing.
 
 The Windows installer is unsigned. The verification record lists the remaining
 installation, live editor, and hardware checks.
