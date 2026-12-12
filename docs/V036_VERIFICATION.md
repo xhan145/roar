@@ -1,24 +1,25 @@
-# ROAR v0.36.0 candidate verification
+# ROAR v0.36.0 verification
 
-**Release readiness: NOT READY.** This is a functional candidate. A publish decision requires the Windows install and upgrade matrix and the remaining real desktop delivery checks. The production manifest continues to list the verified v0.35.2 Windows package. The release tag and asset are unpublished.
+**Windows Stable publication was approved on 12 December 2026** with the full installation and upgrade matrix, live editor delivery, and NVIDIA validation still open. The published installer is byte-for-byte the verified release candidate. [GitHub release](https://github.com/xhan145/roar/releases/tag/v0.36.0)
 
 ## Tests and device evidence
 
 | Check | Result |
 |---|---|
 | Windows test suite | PASS. 1,136 passed and 3 skipped in 108.72 seconds. Used the configured venv, candidate Pillow wheel, and Git Bash. |
+| Main integration before Stable publication | PASS. 1,136 passed and 3 skipped in 118.46 seconds against the merged source and website tree. |
 | Additional native input regressions | PASS. 33 focused session, microphone, native event and version tests, including six added cases for corrupt capture and partial event batches. |
 | Skip details | Linux `fcntl` test on Windows. Kokoro verified pack was not configured. The Vulkan pytest fixture expects a separate tiny.en and JFK WAV fixture. |
 | Source tray and Settings smoke | PASS in temporary Windows data directories with separate mutexes. Both the installed tray and its open Settings process were present. |
 | Frozen transcript window | PASS. Built executable showed the transcript window, probed its UI and closed with exit code 0 in an isolated data directory. |
 | Fulfillment tests | PASS. 32 Node tests using mocked providers. |
 | Desktop version parity | PASS for `--fix` followed by `--check`. A second `--check` including the actual separate Android checkout reported its independent v0.8.4. |
-| Published version parity | FAIL as expected before publication. `--check --github` reports source v0.36.0 and stable release v0.35.2. |
+| Published version parity | Before publication, `--check --github` reported source v0.36.0 and stable release v0.35.2. Stable publication brought both to v0.36.0. |
 | Physical microphone | PASS for stream open, callbacks, stop and buffer release. The Windows default input opened at 16,000 Hz and returned 6,656 samples during a short capture. No speech was evaluated or persisted. |
 | Live Vulkan | PASS on the local Intel Iris Xe host using the installed `small.en` assets and a 4.924-second synthetic utterance. The in-memory loopback backend returned the expected words in 1,748 ms. |
 | Native window control | Windows returned a native foreground destination identity. The unattended test could not establish focus on a disposable edit window, so that run sent zero input. Controlled application delivery remains open. |
 | Failure simulations | PASS for stop failure, corrupt or silent samples where exercised, unsupported sample rate, stale/duplicate results, wrong PID/start time/control/window/browser caption, cancellation, worker failure, recovery and current access gates. These use fakes. |
-| Website | Cloudflare production returned HTTP 200 and served v0.35.2 Windows Stable metadata matching the existing GitHub release. The three published checkout links go directly to PayPal. The candidate leaves production release metadata and checkout code as deployed. |
+| Website | The pre-publication site returned HTTP 200 with v0.35.2 Windows Stable metadata and three PayPal checkout links. The Stable update regenerates the verified Windows download metadata from GitHub. |
 | Remote checks at `9287180` | BLOCKED for GitHub Actions. Its billing annotation says the Linux job never started. Cloudflare Workers reported a failed build and exposed no failure detail in GitHub. Legacy Vercel blocked-account statuses are present on the baseline and candidate. |
 
 Commands were `python -m pytest -q --tb=short -rs`, `npm.cmd test` in `fulfillment-service`, and `python scripts/roar_versions.py --fix` followed by `python scripts/roar_versions.py --check`. On Windows the test environment points `ROAR_TEST_BASH` to Git Bash, adds its `usr/bin` directory to `PATH`, and sets `PYTHONPATH` to the ignored candidate dependency folder containing Pillow 13.0.0. The isolated smoke helper routes the source tray and Settings subprocesses to temporary data paths.
@@ -73,6 +74,5 @@ The build ran `python -m PyInstaller roar.spec --noconfirm`, followed by `bash s
 - Exercise unplug, default-input change, Bluetooth loss, permission denial, no device, sleep/resume and quit during inference. Check fob states, reduced motion, keyboard access, mixed-DPI monitors and monitor disconnect.
 - Validate CUDA initialization and memory fallback on an NVIDIA system. The test host has Intel Iris Xe.
 - Measure complete Windows hotkey-to-editor timing on a controlled desktop workload.
-- Publish only after approval and gates pass. Then generate the manifest from the genuine release asset and verify its URL, notes, size and checksum on Cloudflare, preserving the Linux Preview and Android Recovery channels.
 
 Known platform limits and commercial risks are in the [security and privacy review](V036_RED_TEAM.md).
