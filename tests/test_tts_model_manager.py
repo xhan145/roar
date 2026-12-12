@@ -224,6 +224,85 @@ def test_raw_kokoro_folder_matching_bundled_manifest_imports(monkeypatch, tmp_pa
     assert license_path.read_bytes() == bundled_license
 
 
+def _license_entry():
+    manifest = json.loads(Path(mm.bundled_manifest_path()).read_text(encoding="utf-8"))
+    return next(entry for entry in manifest["files"]
+                if entry["path"] == "LICENSE-KOKORO-82M.txt")
+
+
+def _patch_bundled_license(monkeypatch, license_path):
+    original = paths.resource_path
+
+    def resource_path(name):
+        if str(name).replace("\\", "/") == "licenses/Apache-2.0.txt":
+            return str(license_path)
+        return original(name)
+
+    monkeypatch.setattr(paths, "resource_path", resource_path)
+
+
+def test_canonical_license_bytes_accepts_crlf_checkout(monkeypatch, tmp_path):
+    entry = _license_entry()
+    original = Path(paths.resource_path(
+        os.path.join("licenses", "Apache-2.0.txt"))).read_bytes()
+    crlf = tmp_path / "Apache-2.0.txt"
+    crlf.write_bytes(original.replace(b"\n", b"\r\n"))
+    assert len(crlf.read_bytes()) == entry["size"] + original.count(b"\n")
+    _patch_bundled_license(monkeypatch, crlf)
+    got = mm.canonical_license_bytes()
+    assert got == original
+    assert len(got) == entry["size"]
+    assert hashlib.sha256(got).hexdigest() == entry["sha256"]
+
+
+def test_canonical_license_bytes_rejects_edited_license(monkeypatch, tmp_path):
+    original = Path(paths.resource_path(
+        os.path.join("licenses", "Apache-2.0.txt"))).read_bytes()
+    edited = tmp_path / "Apache-2.0.txt"
+    edited.write_bytes(original.replace(b"Apache", b"Apach3", 1))
+    _patch_bundled_license(monkeypatch, edited)
+    with pytest.raises(mm.ModelPackHashMismatch, match="LICENSE-KOKORO-82M.txt"):
+        mm.canonical_license_bytes()
+
+
+def test_symlinked_bundled_license_is_rejected(monkeypatch, tmp_path):
+    original = Path(paths.resource_path(
+        os.path.join("licenses", "Apache-2.0.txt"))).read_bytes()
+    target = tmp_path / "Apache-2.0-real.txt"
+    target.write_bytes(original)
+    link = tmp_path / "Apache-2.0.txt"
+    link.symlink_to(target)
+    _patch_bundled_license(monkeypatch, link)
+    with pytest.raises(mm.ModelPackUnsafe, match="link"):
+        mm.canonical_license_bytes()
+
+
+def test_crlf_license_in_raw_folder_installs_pinned_lf(monkeypatch, tmp_path):
+    payloads = raw_payloads()
+    pin_fixture_manifest(monkeypatch, tmp_path, payloads)
+    raw = tmp_path / "Kokoro-82M"
+    write_raw_kokoro(raw, payloads)
+    original = Path(paths.resource_path(
+        os.path.join("licenses", "Apache-2.0.txt"))).read_bytes()
+    (raw / "LICENSE-KOKORO-82M.txt").write_bytes(original.replace(b"\n", b"\r\n"))
+    destination = tmp_path / "managed" / "kokoro"
+    installed = mm.import_voice_pack(str(raw), str(destination))
+    assert installed["valid"]
+    assert (destination / "LICENSE-KOKORO-82M.txt").read_bytes() == original
+
+
+def test_model_and_config_newlines_are_not_normalized(monkeypatch, tmp_path):
+    payloads = raw_payloads()
+    pin_fixture_manifest(monkeypatch, tmp_path, payloads)
+    raw = tmp_path / "Kokoro-82M"
+    write_raw_kokoro(raw, payloads)
+    (raw / "config.json").write_bytes(payloads["config.json"] + b"\r\n")
+    destination = tmp_path / "managed" / "kokoro"
+    with pytest.raises(mm.ModelPackHashMismatch, match="config.json"):
+        mm.import_voice_pack(str(raw), str(destination))
+    assert not (destination / "manifest.json").exists()
+
+
 def test_raw_kokoro_folder_with_bad_hash_is_rejected(monkeypatch, tmp_path):
     payloads = raw_payloads()
     pin_fixture_manifest(monkeypatch, tmp_path, payloads)

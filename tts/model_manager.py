@@ -462,20 +462,76 @@ def _verify_raw_entry(directory, entry):
     return full
 
 
+def canonical_license_bytes(manifest=None) -> bytes:
+    """Pinned Apache-2.0 bytes for ``LICENSE-KOKORO-82M.txt``.
+
+    Windows checkouts often rewrite ``licenses/Apache-2.0.txt`` to CRLF.
+    Newline normalization applies only to this license text. The returned
+    bytes still have to match the pinned size and SHA-256. Model and voice
+    files never pass through here.
+    """
+    manifest = manifest or canonical_manifest()
+    entry = _license_entry(manifest)
+    bundled = paths.resource_path(os.path.join("licenses", "Apache-2.0.txt"))
+    if os.path.islink(bundled) or _is_reparse(bundled):
+        raise ModelPackUnsafe("bundled license cannot be a link or reparse point")
+    matched = _pinned_license_bytes(_read_regular_bytes(bundled), entry)
+    if matched is None:
+        raise ModelPackHashMismatch(f"hash mismatch: {_LICENSE_FILE}")
+    return matched
+
+
+def _license_entry(manifest):
+    for entry in manifest["files"]:
+        if _validate_relative(entry["path"]) == _LICENSE_FILE:
+            return entry
+    raise ModelPackError("manifest does not pin the Kokoro license")
+
+
+def _newline_normalized(data: bytes) -> bytes:
+    return data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+
+
+def _pinned_license_bytes(data, entry):
+    """Return the pinned license bytes, or None when ``data`` is not that text."""
+    if not isinstance(data, (bytes, bytearray)):
+        return None
+    data = bytes(data)
+    if (len(data) == int(entry["size"])
+            and hashlib.sha256(data).hexdigest() == entry["sha256"]):
+        return data
+    normalized = _newline_normalized(data)
+    if normalized == data:
+        return None
+    if (len(normalized) == int(entry["size"])
+            and hashlib.sha256(normalized).hexdigest() == entry["sha256"]):
+        return normalized
+    return None
+
+
+def _read_regular_bytes(path):
+    if (not path or os.path.islink(path) or _is_reparse(path)
+            or not _is_regular_file(path)):
+        return None
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
 def _resolve_license_file(directory, entry):
+    """Return pinned license bytes from the folder or the bundled copy.
+
+    A CRLF checkout of the same Apache-2.0 text is rewritten to the pinned LF
+    bytes. A different file still fails the SHA-256 check. Links are not read.
+    """
     local = os.path.join(directory, _LICENSE_FILE)
     bundled = paths.resource_path(os.path.join("licenses", "Apache-2.0.txt"))
     for candidate in (local, bundled):
-        if not _is_regular_file(candidate):
-            continue
-        if os.path.islink(candidate) or _is_reparse(candidate):
-            continue
-        try:
-            if (os.path.getsize(candidate) == int(entry["size"])
-                    and _sha256(candidate) == entry["sha256"]):
-                return candidate
-        except OSError:
-            continue
+        matched = _pinned_license_bytes(_read_regular_bytes(candidate), entry)
+        if matched is not None:
+            return matched
     raise ModelPackHashMismatch(f"hash mismatch: {_LICENSE_FILE}")
 
 
@@ -498,9 +554,9 @@ def _prepare_import_directory(pack_dir):
          if _validate_relative(entry["path"]) == _LICENSE_FILE),
         None,
     )
-    license_src = None
+    license_bytes = None
     if license_entry is not None:
-        license_src = _resolve_license_file(pack_dir, license_entry)
+        license_bytes = _resolve_license_file(pack_dir, license_entry)
     stage = tempfile.mkdtemp(prefix="roar-kokoro-raw-")
     try:
         for entry in expected["files"]:
@@ -508,10 +564,11 @@ def _prepare_import_directory(pack_dir):
             destination = _safe_child(stage, relative)
             os.makedirs(os.path.dirname(destination), exist_ok=True)
             if _validate_relative(relative) == _LICENSE_FILE:
-                source = license_src
+                with open(destination, "xb") as handle:
+                    handle.write(license_bytes)
             else:
                 source = _verify_raw_entry(pack_dir, entry)
-            _copy_regular_file(source, destination)
+                _copy_regular_file(source, destination)
         manifest_path = os.path.join(stage, MANIFEST_NAME)
         with open(manifest_path, "w", encoding="utf-8") as handle:
             json.dump(expected, handle, indent=2)
