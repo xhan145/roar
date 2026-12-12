@@ -420,11 +420,14 @@
         <button class="toggle" id="tts-pointer-gesture" aria-pressed="false" aria-label="Speak selection on Ctrl and Right-click"></button>
       </div>
       <div class="row" aria-labelledby="tts-status-label">
-        <div id="tts-status-label">Engine status</div>
+        <div id="tts-status-label">Voice pack</div>
         <div id="tts-status" class="status-text" role="status" aria-live="polite">Checking local voice pack…</div>
-        <div id="tts-disk" class="hint">Approximate optional disk use: 314 MiB voice pack plus 1.7 GiB isolated runtime (~2.0 GiB total).</div>
+        <div id="tts-runtime-label">TTS runtime</div>
+        <div id="tts-runtime" class="status-text" role="status" aria-live="polite">Checking Kokoro Python 3.12 runtime (%LOCALAPPDATA%\ROAR\tts\runtime\Scripts\python.exe or py -3.12)…</div>
+        <div id="tts-disk" class="hint">Approximate optional disk use: 314 MiB voice pack plus 1.7 GiB isolated runtime (~2.0 GiB total). Voice pack and TTS runtime readiness are separate.</div>
         <div class="button-row">
-          <button class="btn" id="tts-install" type="button" title="Locate and verify an offline ROAR Local Voice Pack">Install or locate local voice pack</button>
+          <button class="btn" id="tts-install" type="button" title="Verify an offline voice-pack folder, including one folder level down or a raw Kokoro-82M folder">Import voice-pack folder</button>
+          <button class="btn" id="tts-import-zip" type="button" title="Verify an offline ROAR Kokoro voice-pack .zip">Import voice-pack .zip</button>
           <button class="btn" id="tts-preload" type="button" title="Load the local model without speaking">Load model now</button>
           <button class="btn" id="tts-remove" type="button" title="Remove only the local TTS model files">Remove local voice pack</button>
         </div>
@@ -1045,6 +1048,17 @@ function ttsStatusCopy(s) {
   };
   return labels[s.state] || "Local voice pack ready.";
 }
+function ttsRuntimeCopy(s) {
+  const rt = (s && s.runtime) || {};
+  const expected = rt.expected || "%LOCALAPPDATA%\\ROAR\\tts\\runtime\\Scripts\\python.exe or py -3.12";
+  if (rt.ready && rt.source === "py-3.12") {
+    return "TTS runtime: ready (py -3.12). Voice pack status is separate.";
+  }
+  if (rt.ready) {
+    return "TTS runtime: ready (%LOCALAPPDATA%\\ROAR\\tts\\runtime\\Scripts\\python.exe). Voice pack status is separate.";
+  }
+  return "TTS runtime: not installed. Expected " + expected + ". Voice pack status is separate. See docs/TTS_TROUBLESHOOTING.md.";
+}
 async function refreshTTSState(announce) {
   try {
     const s = await api().tts_state();
@@ -1052,6 +1066,8 @@ async function refreshTTSState(announce) {
     const status = $("tts-status");
     status.setAttribute("aria-live", announce ? "polite" : "off");
     status.textContent = ttsStatusCopy(s);
+    const runtime = $("tts-runtime");
+    if (runtime) runtime.textContent = ttsRuntimeCopy(s);
     const bytes = s.pack && s.pack.disk_bytes || 0;
     $("tts-disk").textContent = bytes
       ? "Installed voice pack: " + (bytes / 1048576).toFixed(1) + " MiB. Isolated runtime is approximately 1.7 GiB."
@@ -1174,13 +1190,15 @@ function renderTTS() {
   $("tts-clipboard").addEventListener("click", () => command("read_clipboard"));
   $("tts-stop-all").addEventListener("click", () => command("stop"));
   $("tts-preload").addEventListener("click", () => command("preload"));
-  $("tts-install").addEventListener("click", async () => {
+  async function importVoicePack(kind) {
     msg("m-tts", "Verifying the selected offline voice pack…", "");
-    const r = await api().tts_import_pack();
+    const r = kind === "zip" ? await api().tts_import_zip() : await api().tts_import_pack();
     if (r.cancelled) { msg("m-tts", "", ""); return; }
     if (!r.ok) msg("m-tts", r.error, "err");
     else { msg("m-tts", "Local voice pack installed and verified.", "ok"); await refreshTTSState(true); }
-  });
+  }
+  $("tts-install").addEventListener("click", () => importVoicePack("folder"));
+  $("tts-import-zip").addEventListener("click", () => importVoicePack("zip"));
   $("tts-remove").addEventListener("click", async () => {
     if (!confirm("Remove the local voice pack? Dictation models and Read Aloud settings are not deleted.")) return;
     const r = await api().tts_remove_pack();
